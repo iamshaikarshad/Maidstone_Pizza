@@ -1,8 +1,11 @@
+import { formatPence } from '@mp/pricing';
 import type { OrderView } from '@mp/validation';
 
-// Short status emails sent as the kitchen moves an order along.
+// Short status emails sent as the kitchen moves an order along, and when the
+// shop cancels or refunds an order.
 
-export type NotifiedStatus = 'ACCEPTED' | 'READY' | 'OUT_FOR_DELIVERY' | 'REJECTED';
+export type NotifiedStatus =
+  'ACCEPTED' | 'READY' | 'OUT_FOR_DELIVERY' | 'REJECTED' | 'CANCELLED' | 'REFUNDED';
 
 const BRAND = { red: '#BF2F21', green: '#28633B', ink: '#151515', cream: '#FBEFD5' };
 
@@ -27,7 +30,14 @@ function timeOf(iso: string, timeZone: string): string {
 export function renderOrderStatus(
   order: OrderView,
   status: NotifiedStatus,
-  options: { trackingUrl: string; shopName: string; timezone: string; reason: string | null },
+  options: {
+    trackingUrl: string;
+    shopName: string;
+    timezone: string;
+    reason: string | null;
+    /** CANCELLED: whether money is going back. REFUNDED: how much. */
+    refundPence?: number | null;
+  },
 ): { subject: string; html: string; text: string } {
   const delivery = order.fulfilment === 'delivery';
   const due = timeOf(order.scheduledFor ?? order.estimatedReadyAt, options.timezone);
@@ -59,6 +69,26 @@ export function renderOrderStatus(
         `Sorry, ${order.customerName}. We were not able to accept your order this time.`,
         ...(options.reason ? [`Reason: ${options.reason}`] : []),
         'Your payment is being refunded in full. It can take a few days to show in your account.',
+      ];
+      break;
+    case 'CANCELLED':
+      subject = `Your order ${number} has been cancelled`;
+      lines = [
+        `Sorry, ${order.customerName}. Your order has been cancelled.`,
+        ...(options.reason ? [`Reason: ${options.reason}`] : []),
+        ...(options.refundPence
+          ? [
+              `We are refunding ${formatPence(options.refundPence)} to your card. It can take a few days to show in your account.`,
+            ]
+          : []),
+      ];
+      break;
+    case 'REFUNDED':
+      subject = `We have refunded ${formatPence(options.refundPence ?? 0)} for order ${number}`;
+      lines = [
+        `${order.customerName}, we have refunded ${formatPence(options.refundPence ?? 0)} to your card.`,
+        ...(options.reason ? [`Reason: ${options.reason}`] : []),
+        'It can take a few days to show in your account.',
       ];
       break;
   }

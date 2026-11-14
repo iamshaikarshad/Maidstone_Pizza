@@ -5,6 +5,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { ROLES } from '@mp/types';
 import { authenticate, errorBody, requireRole, type AppEnv } from './auth';
 import type { Deps } from './deps';
+import { registerAdminRoutes } from './routes/admin';
 import { registerMenuRoutes } from './routes/menu';
 import { registerKitchenRoutes } from './routes/kitchen';
 import { registerOrderRoutes } from './routes/orders';
@@ -84,6 +85,9 @@ export function createApp(getDeps: () => Deps) {
   app.use('/v1/me/*', requireRole('customer'));
   app.use('/v1/kitchen/*', requireRole('kitchen'));
   app.use('/v1/admin/*', requireRole('manager'));
+  // Staff access is for admins only.
+  app.use('/v1/admin/staff', requireRole('admin'));
+  app.use('/v1/admin/staff/*', requireRole('admin'));
 
   app.openapi(healthRoute, async (c) => {
     const up = await c
@@ -109,6 +113,7 @@ export function createApp(getDeps: () => Deps) {
   registerOrderRoutes(app);
   registerKitchenRoutes(app);
   registerPromotionRoutes(app);
+  registerAdminRoutes(app);
 
   app.openAPIRegistry.registerComponent('securitySchemes', 'bearerAuth', {
     type: 'http',
@@ -118,7 +123,7 @@ export function createApp(getDeps: () => Deps) {
   });
   app.doc('/openapi.json', {
     openapi: '3.0.0',
-    info: { title: 'Maidstone Pizza API', version: '0.5.0' },
+    info: { title: 'Maidstone Pizza API', version: '0.6.0' },
   });
   app.get('/docs', swaggerUI({ url: '/openapi.json' }));
 

@@ -104,6 +104,26 @@ export interface PromoCodeRecord {
   maxRedemptions: number | null;
 }
 
+/** A refund reserved against an order's payment, ready to send to the provider. */
+export interface RefundTicket {
+  refundId: string;
+  provider: 'stripe' | 'simulator' | 'cash';
+  ref: string;
+  amountPence: number;
+  /** Everything refunded on the payment once this one goes through. */
+  refundedAfterPence: number;
+}
+
+/** A refund that cannot be made. */
+export class RefundError extends Error {
+  readonly code: 'no_payment' | 'too_much';
+
+  constructor(code: RefundError['code'], message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
 /** An offer ran out between pricing and saving the order. */
 export class PromotionUnavailableError extends Error {
   constructor() {
@@ -239,6 +259,22 @@ export interface OrderStore {
   /** False when the item is not on that order. */
   setItemDone(orderId: string, itemId: string, done: boolean): Promise<boolean>;
   finishJob(id: number, ok: boolean, error: string | null): Promise<void>;
+
+  // ---- refunds and customers ----
+  /**
+   * Reserves a refund on the order's payment. `amountPence` null means all that
+   * is left. Null when nothing is left. Throws RefundError.
+   */
+  requestRefund(
+    orderId: string,
+    amountPence: number | null,
+    reason: string,
+    actor: Actor,
+  ): Promise<RefundTicket | null>;
+  /** Records the provider's answer. A refused refund frees its amount again. */
+  finishRefund(refundId: string, ok: boolean, error: string | null): Promise<void>;
+  /** True when staff have stopped this account ordering online. */
+  isCustomerBlocked(userId: string): Promise<boolean>;
 }
 
 interface SettingsRow {
@@ -784,6 +820,49 @@ export function createOrderStore(admin: SupabaseClient): OrderStore {
 
     async finishJob(id, ok, error) {
       check(await admin.rpc('finish_job', { p_id: id, p_ok: ok, p_error: error }));
+    },
+
+    async requestRefund(orderId, amountPence, reason, actor) {
+      const { data, error } = await admin.rpc('request_refund', {
+        p_order_id: orderId,
+        p_amount: amountPence,
+        p_reason: reason,
+        p_actor_id: actor.id,
+        p_actor_role: actor.role,
+      });
+      if (error?.code === 'P0002') {
+        throw new RefundError('no_payment', 'This order has no card payment to refund.');
+      }
+      if (error?.code === 'MP002') {
+        throw new RefundError('too_much', 'That is more than is left to refund on this order.');
+      }
+      if (error) throw new Error(`database error ${error.code ?? ''}: ${error.message}`);
+      if (!data) return null;
+      const row = data as {
+        refund_id: string;
+        provider: RefundTicket['provider'];
+        provider_ref: string;
+        amount_pence: number;
+        refunded_after_pence: number;
+      };
+      return {
+        refundId: row.refund_id,
+        provider: row.provider,
+        ref: row.provider_ref,
+        amountPence: row.amount_pence,
+        refundedAfterPence: row.refunded_after_pence,
+      };
+    },
+
+    async finishRefund(refundId, ok, error) {
+      check(await admin.rpc('finish_refund', { p_refund_id: refundId, p_ok: ok, p_error: error }));
+    },
+
+    async isCustomerBlocked(userId) {
+      const row = check(
+        await admin.from('customer_flags').select('is_blocked').eq('user_id', userId).maybeSingle(),
+      );
+      return Boolean(row?.is_blocked);
     },
   };
 }

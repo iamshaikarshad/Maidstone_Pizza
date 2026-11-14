@@ -1,7 +1,8 @@
 import type { KitchenBoard, KitchenOrder } from '@mp/validation';
 import { processJobs, type OrderDeps } from './checkout';
 import type { AuthUser } from './deps';
-import type { Actor } from './order-store';
+import { RefundError, type Actor } from './order-store';
+import { refundOrder, type RefundOutcome } from './refunds';
 
 // What the kitchen screen can do. The routes check the staff role; the
 // database's guard trigger has the final say on which moves are legal.
@@ -14,7 +15,7 @@ const START_EARLY_MINUTES = 10;
 const actorOf = (user: AuthUser): Actor => ({ id: user.id, role: user.role });
 
 /** Queues a customer email and tries to send it now. Never fails the kitchen's action. */
-async function notify(deps: OrderDeps, payload: Record<string, unknown>) {
+export async function notifyCustomer(deps: OrderDeps, payload: Record<string, unknown>) {
   try {
     await deps.orders.enqueueJob('order_status_email', payload);
     await processJobs(deps);
@@ -52,7 +53,7 @@ export async function acceptOrder(
   if (startNow) {
     await deps.orders.transitionOrder(orderId, 'PREPARING', actor, 'started on accept');
   }
-  await notify(deps, { order_id: orderId, status: 'ACCEPTED' });
+  await notifyCustomer(deps, { order_id: orderId, status: 'ACCEPTED' });
 }
 
 /**
@@ -65,40 +66,18 @@ export async function rejectOrder(
   reason: string,
   user: AuthUser,
 ): Promise<{ refund: 'done' | 'pending' | 'needs_review' | 'none' }> {
-  await deps.orders.rejectOrder(orderId, reason, actorOf(user));
+  const actor = actorOf(user);
+  await deps.orders.rejectOrder(orderId, reason, actor);
 
-  let refund: 'done' | 'pending' | 'needs_review' | 'none' = 'none';
-  const payment = await deps.orders.getPayment(orderId);
-  if (payment && payment.status === 'succeeded') {
-    try {
-      if (!deps.payments || deps.payments.name !== payment.provider) {
-        throw new Error('the provider that took this payment is not configured');
-      }
-      const event = await deps.payments.refundPayment({
-        ref: payment.ref,
-        amountPence: payment.amountPence,
-        idempotencyKey: `reject-refund-${orderId}`,
-      });
-      if (event) {
-        await deps.orders.recordPaymentEvent(event);
-        refund = 'done';
-      } else {
-        // Stripe confirms through its charge.refunded webhook.
-        refund = 'pending';
-      }
-    } catch (error) {
-      refund = 'needs_review';
-      await deps.orders
-        .enqueueJob('payment_review', {
-          order_id: orderId,
-          reason: 'refund_failed_after_reject',
-          detail: error instanceof Error ? error.message.slice(0, 200) : 'unknown',
-        })
-        .catch(() => {});
-    }
+  let refund: RefundOutcome = 'none';
+  try {
+    refund = (await refundOrder(deps, orderId, null, `Rejected: ${reason}`, actor)).outcome;
+  } catch (error) {
+    // No card payment (for example a cash order): nothing to give back.
+    if (!(error instanceof RefundError)) throw error;
   }
 
-  await notify(deps, { order_id: orderId, status: 'REJECTED', reason });
+  await notifyCustomer(deps, { order_id: orderId, status: 'REJECTED', reason });
   return { refund };
 }
 
@@ -114,11 +93,11 @@ export async function moveOrder(
   await deps.orders.transitionOrder(orderId, to, actorOf(user), 'kitchen screen');
 
   if (to === 'OUT_FOR_DELIVERY') {
-    await notify(deps, { order_id: orderId, status: 'OUT_FOR_DELIVERY' });
+    await notifyCustomer(deps, { order_id: orderId, status: 'OUT_FOR_DELIVERY' });
   } else if (to === 'READY') {
     const order = await deps.orders.getOrder(orderId);
     if (order?.view.fulfilment === 'collection') {
-      await notify(deps, { order_id: orderId, status: 'READY' });
+      await notifyCustomer(deps, { order_id: orderId, status: 'READY' });
     }
   }
 }

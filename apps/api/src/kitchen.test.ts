@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Role } from '@mp/types';
 import { checkoutResultSchema, kitchenBoardSchema, type CheckoutResult } from '@mp/validation';
 import { createApp } from './app';
+import { fakeAdminStore } from './admin-fixtures';
 import type { Deps } from './deps';
 import { renderOrderStatus } from './emails/order-status';
 import { fakeMenuStore } from './menu-fixtures';
@@ -31,6 +32,7 @@ function setup(options: Parameters<typeof fakeOrderDeps>[0] = {}) {
     menu: fakeMenuStore(),
     order: fake.deps,
     promotions: fakePromotionAdmin(),
+    adminStore: fakeAdminStore(),
     cronSecret: null,
   };
   return { app: createApp(() => deps), fake };
@@ -259,8 +261,10 @@ describe('rejecting', () => {
     const review = ctx.fake.jobs.find((j) => j.kind === 'payment_review');
     expect(review?.payload).toMatchObject({
       order_id: order.orderId,
-      reason: 'refund_failed_after_reject',
+      reason: 'refund_failed',
     });
+    // The failed attempt frees the amount, so a manager can try again.
+    expect(ctx.fake.refunds.map((r) => r.status)).toEqual(['failed']);
     // Review jobs wait for a person; the automatic runner must leave them alone.
     expect(review?.status).toBe('pending');
   });

@@ -295,6 +295,14 @@ export async function placeOrder(
   const status = shopStatus(hours, now);
   const lead = prepMinutes(config, input.fulfilment);
 
+  if (user && (await deps.orders.isCustomerBlocked(user.id))) {
+    throw new CheckoutError(
+      409,
+      'account_blocked',
+      'We cannot take online orders from this account. Please call the shop.',
+    );
+  }
+
   if (config.orderingPaused) {
     throw new CheckoutError(
       409,
@@ -483,7 +491,7 @@ export async function placeOrder(
 
 // ---- background work ----------------------------------------------------------
 
-/** Job kinds this service can do on its own. `payment_review` waits for staff (Phase 6). */
+/** Job kinds this service can do on its own. `payment_review` waits for a manager. */
 export const AUTOMATIC_JOB_KINDS = ['order_confirmation_email', 'order_status_email'];
 
 /** Runs due jobs. Safe to call from several places at once: each job is claimed by one caller. */
@@ -523,11 +531,15 @@ export async function processJobs(
           shopName: config.name,
           timezone: config.timezone,
           reason: typeof job.payload.reason === 'string' ? job.payload.reason : null,
+          refundPence:
+            typeof job.payload.refund_pence === 'number' ? job.payload.refund_pence : null,
         });
+        // Each refund gets its own email; other statuses are sent once.
+        const suffix = typeof job.payload.refund_id === 'string' ? `-${job.payload.refund_id}` : '';
         await deps.email.send({
           to: order.customerEmail,
           ...email,
-          idempotencyKey: `order-status-${orderId}-${status}`,
+          idempotencyKey: `order-status-${orderId}-${status}${suffix}`,
         });
       }
       await deps.orders.finishJob(job.id, true, null);

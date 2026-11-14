@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Role } from '@mp/types';
 import { adminMenuSchema, menuSchema } from '@mp/validation';
 import { createApp } from './app';
+import { fakeAdminStore } from './admin-fixtures';
 import type { Deps } from './deps';
 import { assembleAdminMenu, assemblePublicMenu } from './menu-assemble';
 import { IDS, NOW, fakeMenuStore, menuRows, variantId } from './menu-fixtures';
@@ -22,6 +23,7 @@ function setup() {
     menu,
     order: fakeOrderDeps().deps,
     promotions: fakePromotionAdmin(),
+    adminStore: fakeAdminStore(),
     cronSecret: null,
   };
   return { app: createApp(() => deps), menu };

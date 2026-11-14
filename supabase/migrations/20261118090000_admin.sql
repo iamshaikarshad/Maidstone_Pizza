@@ -423,6 +423,17 @@ as $$
     select extract(hour from created_at at time zone (select timezone from tz))::int as hour, count(*) as orders
     from paid
     group by 1
+  ),
+  promos as (
+    select
+      r.promotion_name as name,
+      count(*) as uses,
+      sum(r.discount_pence + r.delivery_waived_pence) as discount_pence
+    from public.promotion_redemptions r
+    join paid on paid.id = r.order_id
+    where paid.refunded_pence < paid.total_pence
+    group by r.promotion_name
+    order by count(*) desc, r.promotion_name
   )
   select jsonb_build_object(
     'from', p_from,
@@ -430,7 +441,8 @@ as $$
     'days', coalesce((select jsonb_agg(to_jsonb(d) order by d.day) from days d), '[]'::jsonb),
     'topItems', coalesce((select jsonb_agg(to_jsonb(i)) from items i), '[]'::jsonb),
     'byKind', coalesce((select jsonb_agg(to_jsonb(k)) from by_kind k), '[]'::jsonb),
-    'byHour', coalesce((select jsonb_agg(to_jsonb(h) order by h.hour) from by_hour h), '[]'::jsonb)
+    'byHour', coalesce((select jsonb_agg(to_jsonb(h) order by h.hour) from by_hour h), '[]'::jsonb),
+    'promotions', coalesce((select jsonb_agg(to_jsonb(p)) from promos p), '[]'::jsonb)
   );
 $$;
 

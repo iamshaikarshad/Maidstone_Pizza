@@ -1,4 +1,4 @@
-// The pricing and promotion engine lands in Phases 3 and 5. Money helpers only for now.
+// Pricing, promotions, opening hours and delivery zones. Pure functions only.
 export * from './money';
 export * from './item';
 export * from './basket';

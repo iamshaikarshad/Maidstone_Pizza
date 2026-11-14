@@ -11,6 +11,7 @@ import {
   type OrderView,
 } from '@mp/validation';
 import { createApp } from './app';
+import { fakeAdminStore } from './admin-fixtures';
 import { isValidOrderToken, orderToken } from './checkout';
 import { choosePayments, type Deps } from './deps';
 import { createLogSender, createResendSender } from './email';
@@ -45,6 +46,7 @@ function setup(
     menu: fakeMenuStore(),
     order: fake.deps,
     promotions: fakePromotionAdmin(),
+    adminStore: fakeAdminStore(),
     cronSecret,
   };
   return { app: createApp(() => deps), fake };

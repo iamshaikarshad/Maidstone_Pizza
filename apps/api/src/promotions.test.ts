@@ -9,6 +9,7 @@ import {
   type SavePromotionInput,
 } from '@mp/validation';
 import { createApp } from './app';
+import { fakeAdminStore } from './admin-fixtures';
 import type { Deps } from './deps';
 import { renderOrderConfirmation } from './emails/order-confirmation';
 import { IDS, fakeMenuStore } from './menu-fixtures';
@@ -30,6 +31,7 @@ function setup() {
     menu: fakeMenuStore(),
     order: fake.deps,
     promotions: admin,
+    adminStore: fakeAdminStore(),
     cronSecret: null,
   };
   return { app: createApp(() => deps), fake, admin };

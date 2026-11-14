@@ -3,6 +3,7 @@ import { isRole, type Role } from '@mp/types';
 import { parseEnv, serverEnvSchema, type ServerEnv } from '@mp/validation';
 import { createHmac } from 'node:crypto';
 import type { OrderDeps } from './checkout';
+import { createAdminStore, type AdminStore } from './admin-store';
 import { createLogSender, createResendSender } from './email';
 import { createMenuStore, type MenuStore } from './menu-store';
 import { createOrderStore } from './order-store';
@@ -24,6 +25,8 @@ export interface Deps {
   pingDatabase(): Promise<boolean>;
   menu: MenuStore;
   promotions: PromotionAdminStore;
+  /** Orders, settings, customers, staff, reports and audit log for the admin portal. */
+  adminStore: AdminStore;
   /** Shop status, basket pricing, checkout, payments and email. */
   order: OrderDeps;
   /** Shared secret for the scheduled-work endpoints. Null disables them. */
@@ -107,6 +110,11 @@ export function createDeps(env: ServerEnv = loadEnv()): Deps {
 
     menu,
     promotions: createPromotionAdminStore({
+      supabaseUrl: env.SUPABASE_URL,
+      publishableKey: env.SUPABASE_PUBLISHABLE_KEY,
+      admin,
+    }),
+    adminStore: createAdminStore({
       supabaseUrl: env.SUPABASE_URL,
       publishableKey: env.SUPABASE_PUBLISHABLE_KEY,
       admin,

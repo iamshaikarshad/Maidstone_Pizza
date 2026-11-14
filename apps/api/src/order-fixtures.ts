@@ -18,6 +18,7 @@ import {
   ACTIVE_KITCHEN_STATUSES,
   OrderActionError,
   PromotionUnavailableError,
+  RefundError,
 } from './order-store';
 import { createSimulatorProvider, type PaymentEvent, type PaymentProvider } from './payments';
 
@@ -106,7 +107,18 @@ export interface FakeOrders {
   deps: OrderDeps;
   store: OrderStore;
   orders: Map<string, StoredOrder>;
-  payments: Map<string, PaymentRecord & { orderId: string }>;
+  payments: Map<string, PaymentRecord & { orderId: string; refundedPence: number }>;
+  refunds: Array<{
+    id: string;
+    orderId: string;
+    ref: string;
+    amountPence: number;
+    reason: string;
+    status: 'requested' | 'succeeded' | 'failed';
+    actor: string | null;
+  }>;
+  /** Accounts staff have blocked. */
+  blocked: Set<string>;
   jobs: Array<Job & { status: 'pending' | 'done' | 'failed' }>;
   emails: EmailMessage[];
   config: ShopConfig;
@@ -132,7 +144,9 @@ export function fakeOrderDeps(
   const config = shopConfig(options.config);
   const orders = new Map<string, StoredOrder>();
   const byKey = new Map<string, string>();
-  const payments = new Map<string, PaymentRecord & { orderId: string }>();
+  const payments = new Map<string, PaymentRecord & { orderId: string; refundedPence: number }>();
+  const refunds: FakeOrders['refunds'] = [];
+  const blocked = new Set<string>();
   const seenEvents = new Set<string>();
   const jobs: FakeOrders['jobs'] = [];
   const emails: EmailMessage[] = [];
@@ -252,7 +266,7 @@ export function fakeOrderDeps(
 
     async attachPayment(orderId, payment) {
       if (!payments.has(payment.ref)) {
-        payments.set(payment.ref, { ...payment, orderId, status: 'pending' });
+        payments.set(payment.ref, { ...payment, orderId, status: 'pending', refundedPence: 0 });
       }
     },
 
@@ -308,6 +322,12 @@ export function fakeOrderDeps(
         return 'paid';
       }
       if (event.type === 'charge.refunded') {
+        // Like the database: the event carries the running total refunded.
+        payment.refundedPence = event.refundedPence ?? 0;
+        if (payment.refundedPence < payment.amountPence) {
+          payment.status = 'partially_refunded';
+          return 'partially_refunded';
+        }
         payment.status = 'refunded';
         if (canTransition(order.status, 'REFUNDED')) move(order, 'REFUNDED');
         return 'refunded';
@@ -438,6 +458,50 @@ export function fakeOrderDeps(
       const job = jobs.find((j) => j.id === id);
       if (job && ok) job.status = 'done';
     },
+
+    async requestRefund(orderId, amountPence, reason, actor) {
+      const payment = [...payments.values()].find(
+        (p) =>
+          p.orderId === orderId &&
+          ['succeeded', 'partially_refunded', 'refunded'].includes(p.status),
+      );
+      if (!payment)
+        throw new RefundError('no_payment', 'This order has no card payment to refund.');
+      const reserved = refunds
+        .filter((r) => r.ref === payment.ref && r.status !== 'failed')
+        .reduce((sum, r) => sum + r.amountPence, 0);
+      const committed = Math.max(payment.refundedPence, reserved);
+      const left = payment.amountPence - committed;
+      const amount = amountPence ?? left;
+      if (amountPence === null && amount <= 0) return null;
+      if (amount <= 0 || amount > left) {
+        throw new RefundError('too_much', 'That is more than is left to refund on this order.');
+      }
+      const id = randomUUID();
+      refunds.push({
+        id,
+        orderId,
+        ref: payment.ref,
+        amountPence: amount,
+        reason,
+        status: 'requested',
+        actor: actor.id,
+      });
+      return {
+        refundId: id,
+        provider: payment.provider,
+        ref: payment.ref,
+        amountPence: amount,
+        refundedAfterPence: committed + amount,
+      };
+    },
+
+    async finishRefund(refundId, ok) {
+      const refund = refunds.find((r) => r.id === refundId && r.status === 'requested');
+      if (refund) refund.status = ok ? 'succeeded' : 'failed';
+    },
+
+    isCustomerBlocked: async (userId) => blocked.has(userId),
   };
 
   const deps: OrderDeps = {
@@ -467,6 +531,8 @@ export function fakeOrderDeps(
     store,
     orders,
     payments,
+    refunds,
+    blocked,
     jobs,
     emails,
     config,

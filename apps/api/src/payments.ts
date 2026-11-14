@@ -49,6 +49,8 @@ export interface PaymentProvider {
   refundPayment(input: {
     ref: string;
     amountPence: number;
+    /** Everything refunded on this payment once this refund is done (Stripe works it out itself). */
+    refundedAfterPence: number;
     idempotencyKey: string;
   }): Promise<PaymentEvent | null>;
   /**
@@ -182,10 +184,16 @@ export function createSimulatorProvider(config: {
 
     async cancelPayment() {},
 
-    async refundPayment({ ref, amountPence, idempotencyKey }) {
+    async refundPayment({ ref, refundedAfterPence, idempotencyKey }) {
       // Deterministic id: refunding twice with the same key is applied once.
+      // Like Stripe's charge.refunded, the event carries the running total.
       const eventId = `evt_sim_refund_${createHmac('sha256', config.secret).update(idempotencyKey).digest('hex').slice(0, 24)}`;
-      return { eventId, type: 'charge.refunded', providerRef: ref, refundedPence: amountPence };
+      return {
+        eventId,
+        type: 'charge.refunded',
+        providerRef: ref,
+        refundedPence: refundedAfterPence,
+      };
     },
 
     signedWebhook(event, at = now()) {

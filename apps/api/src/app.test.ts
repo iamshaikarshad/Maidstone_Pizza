@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Role } from '@mp/types';
 import { createApp } from './app';
+import { fakeAdminStore } from './admin-fixtures';
 import { requireRole } from './auth';
 import type { Deps } from './deps';
 import { fakeMenuStore } from './menu-fixtures';
@@ -19,6 +20,7 @@ function makeApp(overrides: Partial<Deps> = {}) {
     menu: fakeMenuStore(),
     order: fakeOrderDeps().deps,
     promotions: fakePromotionAdmin(),
+    adminStore: fakeAdminStore(),
     cronSecret: null,
     ...overrides,
   };

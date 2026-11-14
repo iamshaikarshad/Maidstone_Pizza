@@ -1,6 +1,22 @@
 import type {
   AdminMenu,
+  AdminOrderDetail,
+  AdminOrderList,
   AdminPromotion,
+  AuditPage,
+  Closure,
+  CustomerDetail,
+  CustomerFlagsInput,
+  CustomerList,
+  Dashboard,
+  OpeningHours,
+  ReviewList,
+  SalesReport,
+  SaveZoneInput,
+  SetStaffRoleInput,
+  ShopConfiguration,
+  ShopSettings,
+  StaffMember,
   Promotion,
   SavePromotionInput,
   CategoryPatchInput,
@@ -102,6 +118,18 @@ export function createApiClient(options: ApiClientOptions) {
     body: JSON.stringify(body),
     headers,
   });
+  /** Builds a query string from the defined values only. */
+  const qs = (params: Record<string, string | number | undefined | null>) => {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== null && value !== '') search.set(key, String(value));
+    }
+    const text = search.toString();
+    return text ? `?${text}` : '';
+  };
+  const noStore: RequestInit = { cache: 'no-store' };
+  type RefundOutcome = { refund: 'done' | 'pending' | 'needs_review' | 'none' };
+
   const withToken = (orderToken?: string | null): RequestInit => ({
     cache: 'no-store',
     headers: orderToken ? { 'X-Order-Token': orderToken } : undefined,
@@ -191,6 +219,56 @@ export function createApiClient(options: ApiClientOptions) {
         request<{ ok: true }>(`/v1/admin/menu/options/${id}`, send('PUT', input)),
       updateCategory: (id: string, input: CategoryPatchInput) =>
         request<{ ok: true }>(`/v1/admin/menu/categories/${id}`, send('PATCH', input)),
+
+      dashboard: () => request<Dashboard>('/v1/admin/dashboard', noStore),
+
+      orders: (query: { q?: string; status?: string; from?: string; to?: string; page?: number }) =>
+        request<AdminOrderList>(`/v1/admin/orders${qs(query)}`, noStore),
+      order: (id: string) => request<AdminOrderDetail>(`/v1/admin/orders/${id}`, noStore),
+      refundOrder: (id: string, input: { amountPence: number | null; reason: string }) =>
+        request<RefundOutcome>(`/v1/admin/orders/${id}/refund`, send('POST', input)),
+      cancelOrder: (id: string, reason: string) =>
+        request<RefundOutcome>(`/v1/admin/orders/${id}/cancel`, send('POST', { reason })),
+      moveOrder: (id: string, to: AdminOrderDetail['status']) =>
+        request<{ ok: true }>(`/v1/admin/orders/${id}/status`, send('POST', { to })),
+
+      reviews: () => request<ReviewList>('/v1/admin/reviews', noStore),
+      resolveReview: (id: number, note: string) =>
+        request<{ ok: true }>(`/v1/admin/reviews/${id}/resolve`, send('POST', { note })),
+      retryJob: (id: number) =>
+        request<{ ok: true }>(`/v1/admin/jobs/${id}/retry`, { method: 'POST' }),
+
+      settings: () => request<ShopConfiguration>('/v1/admin/settings', noStore),
+      saveSettings: (input: ShopSettings) =>
+        request<{ ok: true }>('/v1/admin/settings', send('PUT', input)),
+      saveHours: (input: OpeningHours) =>
+        request<{ ok: true }>('/v1/admin/settings/hours', send('PUT', input)),
+      addClosure: (input: Closure) =>
+        request<{ ok: true }>('/v1/admin/settings/closures', send('POST', input)),
+      removeClosure: (date: string) =>
+        request<{ ok: true }>(`/v1/admin/settings/closures/${date}`, { method: 'DELETE' }),
+      createZone: (input: SaveZoneInput) =>
+        request<{ id: string }>('/v1/admin/settings/zones', send('POST', input)),
+      updateZone: (id: string, input: SaveZoneInput) =>
+        request<{ id: string }>(`/v1/admin/settings/zones/${id}`, send('PUT', input)),
+      deleteZone: (id: string) =>
+        request<{ ok: true }>(`/v1/admin/settings/zones/${id}`, { method: 'DELETE' }),
+
+      customers: (query: { q?: string; page?: number }) =>
+        request<CustomerList>(`/v1/admin/customers${qs(query)}`, noStore),
+      customer: (email: string) =>
+        request<CustomerDetail>(`/v1/admin/customers/detail${qs({ email })}`, noStore),
+      setCustomerFlags: (userId: string, input: CustomerFlagsInput) =>
+        request<{ ok: true }>(`/v1/admin/customers/${userId}/flags`, send('PUT', input)),
+
+      staff: () => request<StaffMember[]>('/v1/admin/staff', noStore),
+      setStaffRole: (input: SetStaffRoleInput) =>
+        request<{ ok: true }>('/v1/admin/staff', send('PUT', input)),
+
+      salesReport: (from: string, to: string) =>
+        request<SalesReport>(`/v1/admin/reports/sales${qs({ from, to })}`, noStore),
+      audit: (query: { entity?: string; before?: number }) =>
+        request<AuditPage>(`/v1/admin/audit${qs(query)}`, noStore),
     },
   };
 }
