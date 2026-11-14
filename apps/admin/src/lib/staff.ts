@@ -9,3 +9,10 @@ export async function requireManager() {
   if (!hasRole(user.role, 'manager')) redirect('/forbidden');
   return user;
 }
+
+/** The signed-in admin. Managers and everyone else are redirected. */
+export async function requireAdmin() {
+  const user = await requireManager();
+  if (!hasRole(user.role, 'admin')) redirect('/forbidden');
+  return user;
+}
