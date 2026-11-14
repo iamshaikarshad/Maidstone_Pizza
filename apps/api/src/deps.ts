@@ -6,6 +6,7 @@ import type { OrderDeps } from './checkout';
 import { createLogSender, createResendSender } from './email';
 import { createMenuStore, type MenuStore } from './menu-store';
 import { createOrderStore } from './order-store';
+import { createPromotionAdminStore, type PromotionAdminStore } from './promotion-store';
 import { createSimulatorProvider, createStripeProvider, type PaymentProvider } from './payments';
 
 export interface AuthUser {
@@ -22,6 +23,7 @@ export interface Deps {
   /** True when the database answers a trivial query. */
   pingDatabase(): Promise<boolean>;
   menu: MenuStore;
+  promotions: PromotionAdminStore;
   /** Shop status, basket pricing, checkout, payments and email. */
   order: OrderDeps;
   /** Shared secret for the scheduled-work endpoints. Null disables them. */
@@ -104,6 +106,11 @@ export function createDeps(env: ServerEnv = loadEnv()): Deps {
     },
 
     menu,
+    promotions: createPromotionAdminStore({
+      supabaseUrl: env.SUPABASE_URL,
+      publishableKey: env.SUPABASE_PUBLISHABLE_KEY,
+      admin,
+    }),
 
     async verifyToken(token) {
       const { data, error } = await authClient.auth.getClaims(token);

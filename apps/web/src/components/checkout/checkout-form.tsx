@@ -18,6 +18,7 @@ import { browserApi } from '@/lib/api';
 import { useBasket } from '@/lib/basket';
 import { formatWhen } from '@/lib/order-display';
 import { rememberPayment } from '@/lib/payment-session';
+import { useServerPrice } from '@/lib/use-server-price';
 
 const field =
   'mt-1 min-h-12 w-full rounded-lg border border-ink-900/20 bg-white px-4 text-base ' +
@@ -55,6 +56,9 @@ export function CheckoutForm({
   const [notes, setNotes] = useState('');
   const [tipPence, setTipPence] = useState(0);
   const [acknowledged, setAcknowledged] = useState(false);
+  const [codeDraft, setCodeDraft] = useState('');
+  const [appliedCode, setAppliedCode] = useState('');
+  const [priceNonce, setPriceNonce] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // One key per attempt: a double click or a network retry reuses it, so the
@@ -114,6 +118,45 @@ export function CheckoutForm({
     [basket.lines, menu, fulfilment, zone, tipPence, shop.tipsEnabled],
   );
 
+  // The server's price is the one charged: it alone knows about offers that
+  // depend on the customer, usage limits and promo codes.
+  const strippedLines = useMemo(
+    () =>
+      basket.lines.map(({ itemId, variantId, quantity, selections, notes: n }) => ({
+        itemId,
+        variantId,
+        quantity,
+        selections,
+        notes: n,
+      })),
+    [basket.lines],
+  );
+  const priceRequest = useMemo(
+    () =>
+      basket.lines.length === 0
+        ? null
+        : {
+            lines: strippedLines,
+            fulfilment,
+            postcode: fulfilment === 'delivery' && zone !== undefined ? postcode : undefined,
+            tipPence: fulfilment === 'delivery' && shop.tipsEnabled ? tipPence : 0,
+            promoCode: appliedCode || undefined,
+          },
+    [
+      basket.lines.length,
+      strippedLines,
+      fulfilment,
+      zone,
+      postcode,
+      tipPence,
+      shop.tipsEnabled,
+      appliedCode,
+    ],
+  );
+  const server = useServerPrice(priceRequest, priceNonce);
+  const totals = server.basket ?? priced;
+  const code = server.upToDate ? server.basket?.promoCode : null;
+
   const unconfirmed = priced.lines.filter((l) => !l.allergensConfirmed).map((l) => l.name);
   const allergenNames = new Map(menu.allergens.map((a) => [a.code, a.name]));
   const paymentsOff = shop.payments.provider === 'unavailable';
@@ -128,6 +171,14 @@ export function CheckoutForm({
       setError(priced.problems[0]?.message ?? 'Please check your basket.');
       return;
     }
+    if (!server.upToDate || !server.basket) {
+      setError('Still checking your total. Please try again in a moment.');
+      return;
+    }
+    if (code?.status === 'invalid') {
+      setError('Remove the promo code that is not valid to continue.');
+      return;
+    }
     if (!acknowledged) {
       setError('Please confirm you have read the allergen notice.');
       return;
@@ -138,22 +189,17 @@ export function CheckoutForm({
     try {
       const result = await browserApi().checkout(
         {
-          lines: basket.lines.map(({ itemId, variantId, quantity, selections, notes: n }) => ({
-            itemId,
-            variantId,
-            quantity,
-            selections,
-            notes: n,
-          })),
+          lines: strippedLines,
           fulfilment,
           scheduledFor: effectiveWhen === 'asap' ? null : effectiveWhen,
           customer: { name, email, phone },
           address: fulfilment === 'delivery' ? { line1, line2, town, postcode } : undefined,
           notes,
-          tipPence: priced.tipPence,
+          tipPence: server.basket.tipPence,
           allergenAcknowledged: true,
-          expectedTotalPence: priced.totalPence,
+          expectedTotalPence: server.basket.totalPence,
           paymentMethod: 'card',
+          promoCode: code?.status === 'applied' ? appliedCode : undefined,
         },
         attemptKey.current,
       );
@@ -167,8 +213,14 @@ export function CheckoutForm({
           ? e.message
           : 'We could not reach the shop. Check your connection and try again.',
       );
-      if (e instanceof ApiError && (e.code === 'price_changed' || e.code === 'basket_invalid')) {
+      if (
+        e instanceof ApiError &&
+        ['price_changed', 'basket_invalid', 'promotion_unavailable', 'promo_invalid'].includes(
+          e.code,
+        )
+      ) {
         router.refresh(); // reload the menu so the summary shows current prices
+        setPriceNonce((n) => n + 1); // and ask the server for the new total
       }
       setBusy(false);
     }
@@ -497,30 +549,108 @@ export function CheckoutForm({
         <dl className="mt-4 space-y-1 border-t border-ink-900/10 pt-3 text-sm" aria-live="polite">
           <div className="flex justify-between">
             <dt>Subtotal</dt>
-            <dd className="tabular-nums">{formatPence(priced.subtotalPence)}</dd>
+            <dd className="tabular-nums">{formatPence(totals.subtotalPence)}</dd>
           </div>
+          {server.basket?.appliedPromotions
+            .filter((offer) => offer.discountPence > 0)
+            .map((offer) => (
+              <div
+                key={offer.promotionId}
+                className="flex justify-between font-semibold text-green-700"
+              >
+                <dt>{offer.name}</dt>
+                <dd className="tabular-nums">−{formatPence(offer.discountPence)}</dd>
+              </div>
+            ))}
           {fulfilment === 'delivery' && (
             <div className="flex justify-between">
               <dt>Delivery</dt>
               <dd className="tabular-nums">
-                {zone ? formatPence(priced.deliveryFeePence) : 'Enter postcode'}
+                {!zone
+                  ? 'Enter postcode'
+                  : totals.deliveryFeePence === 0 && zone.feePence > 0
+                    ? 'Free'
+                    : formatPence(totals.deliveryFeePence)}
               </dd>
             </div>
           )}
-          {priced.tipPence > 0 && (
+          {totals.tipPence > 0 && (
             <div className="flex justify-between">
               <dt>Tip</dt>
-              <dd className="tabular-nums">{formatPence(priced.tipPence)}</dd>
+              <dd className="tabular-nums">{formatPence(totals.tipPence)}</dd>
             </div>
           )}
           <div className="flex items-baseline justify-between pt-2 text-base">
             <dt className="font-semibold">Total</dt>
             <dd className="font-display text-2xl font-black tabular-nums">
-              {formatPence(priced.totalPence)}
+              {formatPence(totals.totalPence)}
             </dd>
           </div>
-          <p className="text-ink-700">Includes VAT of {formatPence(priced.vatPence)}</p>
+          <p className="text-ink-700">Includes VAT of {formatPence(totals.vatPence)}</p>
+          {!server.upToDate && !server.failed && <p className="text-ink-700">Checking offers…</p>}
+          {server.failed && (
+            <p className="font-semibold text-red-700">
+              Could not check your total. Check your connection.
+            </p>
+          )}
         </dl>
+
+        <div className="mt-4 border-t border-ink-900/10 pt-3">
+          <label htmlFor="promo" className="text-sm font-semibold">
+            Promo code
+          </label>
+          {appliedCode ? (
+            <div className="mt-1 flex items-center justify-between gap-2">
+              <span className="font-semibold tracking-wide">{appliedCode}</span>
+              <button
+                type="button"
+                className="min-h-11 text-sm font-semibold text-red-700 underline"
+                onClick={() => {
+                  setAppliedCode('');
+                  setCodeDraft('');
+                }}
+              >
+                Remove
+              </button>
+            </div>
+          ) : (
+            <div className="mt-1 flex gap-2">
+              <input
+                id="promo"
+                value={codeDraft}
+                onChange={(e) => setCodeDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    setAppliedCode(codeDraft.trim().toUpperCase());
+                  }
+                }}
+                maxLength={20}
+                autoComplete="off"
+                className="min-h-11 w-full rounded-lg border border-ink-900/20 bg-white px-3 uppercase"
+              />
+              <button
+                type="button"
+                className={buttonClasses('outline')}
+                disabled={!codeDraft.trim()}
+                onClick={() => setAppliedCode(codeDraft.trim().toUpperCase())}
+              >
+                Apply
+              </button>
+            </div>
+          )}
+          {code && (
+            <p
+              role="status"
+              className={
+                'mt-1 text-sm font-semibold ' +
+                (code.status === 'applied' ? 'text-green-700' : 'text-red-700')
+              }
+            >
+              {code.message}
+            </p>
+          )}
+        </div>
 
         {blockingProblem && (
           <p role="alert" className="mt-3 text-sm font-semibold text-red-700">
@@ -531,7 +661,15 @@ export function CheckoutForm({
           type="submit"
           size="lg"
           className="mt-4 w-full"
-          disabled={busy || paymentsOff || shop.paused || nothingBookable || !priced.ok}
+          disabled={
+            busy ||
+            paymentsOff ||
+            shop.paused ||
+            nothingBookable ||
+            !priced.ok ||
+            !server.upToDate ||
+            code?.status === 'invalid'
+          }
         >
           {busy ? 'Placing your order…' : 'Continue to payment'}
         </Button>

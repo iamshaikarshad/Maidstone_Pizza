@@ -6,6 +6,7 @@ import {
   priceBasket,
   shopStatus,
   type PricedBasket,
+  type PromotionInput,
   type ShopHours,
 } from '@mp/pricing';
 import type {
@@ -20,7 +21,7 @@ import type { AuthUser } from './deps';
 import { renderOrderConfirmation } from './emails/order-confirmation';
 import { renderOrderStatus, type NotifiedStatus } from './emails/order-status';
 import type { EmailSender } from './email';
-import type { OrderStore, ShopConfig } from './order-store';
+import { PromotionUnavailableError, type OrderStore, type ShopConfig } from './order-store';
 import type { PaymentProvider } from './payments';
 
 // The order flow: shop status, basket pricing, checkout and follow-up jobs.
@@ -151,16 +152,121 @@ function zoneFor(config: ShopConfig, fulfilment: string, postcode: string | unde
   return zone ? { id: zone.id, feePence: zone.feePence, minOrderPence: zone.minOrderPence } : null;
 }
 
+export interface PromoCodeResult {
+  code: string;
+  status: 'applied' | 'invalid' | 'not_applicable';
+  message: string;
+}
+
+export type CustomerPricedBasket = PricedBasket & { promoCode: PromoCodeResult | null };
+
+/**
+ * Everything the promotions engine needs that only the server knows: which
+ * offers are live, whether an entered code is real and unused, which offers
+ * have hit a usage limit, and whether this is the customer's first order.
+ */
+async function promotionFacts(
+  deps: OrderDeps,
+  config: ShopConfig,
+  customer: { userId: string | null; email: string | null },
+  code: string | undefined,
+): Promise<{ promo: PromotionInput; codeProblem: PromoCodeResult | null; code: string | null }> {
+  const promotions = await deps.orders.getActivePromotions();
+  const known = customer.userId !== null || customer.email !== null;
+
+  let unlockedByCode: { promotionId: string; code: string } | null = null;
+  let codeProblem: PromoCodeResult | null = null;
+  const typed = code?.trim().toUpperCase() || null;
+  if (typed) {
+    const record = await deps.orders.findPromoCode(typed);
+    if (!record || !promotions.some((p) => p.id === record.promotionId)) {
+      codeProblem = { code: typed, status: 'invalid', message: 'That code is not valid.' };
+    } else if (
+      record.maxRedemptions !== null &&
+      (await deps.orders.promoCodeUsage(record.code)) >= record.maxRedemptions
+    ) {
+      codeProblem = { code: typed, status: 'invalid', message: 'That code has already been used.' };
+    } else {
+      unlockedByCode = { promotionId: record.promotionId, code: record.code };
+    }
+  }
+
+  const usage = await deps.orders.promotionUsage(
+    promotions.map((p) => p.id),
+    customer,
+  );
+  const exhausted = new Set<string>();
+  for (const promotion of promotions) {
+    const used = usage.get(promotion.id) ?? { total: 0, mine: 0 };
+    const { maxRedemptions, maxPerCustomer } = promotion.rules.usage;
+    if (maxRedemptions !== null && used.total >= maxRedemptions) exhausted.add(promotion.id);
+    if (known && maxPerCustomer !== null && used.mine >= maxPerCustomer)
+      exhausted.add(promotion.id);
+  }
+
+  return {
+    promo: {
+      promotions,
+      context: {
+        now: deps.now(),
+        timezone: config.timezone,
+        channel: 'web',
+        unlockedByCode,
+        exhausted,
+        // First-order and returning offers need a signed-in customer, so the
+        // basket and checkout always agree and nobody can test whether an email
+        // address has ordered before. Past guest orders with the same email
+        // still count, so a new account does not unlock a second "first order".
+        customer:
+          customer.userId !== null
+            ? { isFirstOrder: !(await deps.orders.hasPreviousOrder(customer)) }
+            : undefined,
+      },
+    },
+    codeProblem,
+    code: typed,
+  };
+}
+
+function codeOutcome(
+  facts: Awaited<ReturnType<typeof promotionFacts>>,
+  priced: PricedBasket,
+): PromoCodeResult | null {
+  if (!facts.code) return null;
+  if (facts.codeProblem) return facts.codeProblem;
+  const applied = priced.appliedPromotions.some((a) => a.code === facts.code);
+  return applied
+    ? { code: facts.code, status: 'applied', message: 'Code applied.' }
+    : {
+        code: facts.code,
+        status: 'not_applicable',
+        message: 'That code does not apply to this basket, or a better offer is already applied.',
+      };
+}
+
 export async function priceForCustomer(
   deps: OrderDeps,
   input: PriceBasketInput,
-): Promise<PricedBasket> {
+  user: AuthUser | null = null,
+): Promise<CustomerPricedBasket> {
   const [config, menu] = await Promise.all([deps.orders.getShopConfig(), deps.getMenu()]);
-  return priceBasket(input.lines, menu, {
-    fulfilment: input.fulfilment,
-    zone: zoneFor(config, input.fulfilment, input.postcode),
-    tipPence: config.tipsEnabled ? input.tipPence : 0,
-  });
+  const facts = await promotionFacts(
+    deps,
+    config,
+    { userId: user?.id ?? null, email: user?.email ?? null },
+    input.promoCode,
+  );
+  const priced = priceBasket(
+    input.lines,
+    menu,
+    {
+      fulfilment: input.fulfilment,
+      zone: zoneFor(config, input.fulfilment, input.postcode),
+      tipPence: config.tipsEnabled ? input.tipPence : 0,
+    },
+    facts.promo,
+  );
+  return { ...priced, promoCode: codeOutcome(facts, priced) };
 }
 
 // ---- checkout ---------------------------------------------------------------
@@ -235,11 +341,25 @@ export async function placeOrder(
   }
 
   const zone = zoneFor(config, input.fulfilment, address?.postcode);
-  const priced = priceBasket(input.lines, menu, {
-    fulfilment: input.fulfilment,
-    zone,
-    tipPence: config.tipsEnabled ? input.tipPence : 0,
-  });
+  const facts = await promotionFacts(
+    deps,
+    config,
+    { userId: user?.id ?? null, email: input.customer.email },
+    input.promoCode,
+  );
+  if (facts.codeProblem) {
+    throw new CheckoutError(409, 'promo_invalid', facts.codeProblem.message);
+  }
+  const priced = priceBasket(
+    input.lines,
+    menu,
+    {
+      fulfilment: input.fulfilment,
+      zone,
+      tipPence: config.tipsEnabled ? input.tipPence : 0,
+    },
+    facts.promo,
+  );
   if (!priced.ok) {
     throw new CheckoutError(409, 'basket_invalid', priced.problems[0]!.message, priced);
   }
@@ -254,45 +374,65 @@ export async function placeOrder(
 
   const estimatedReadyAt = scheduledFor ?? new Date(now.getTime() + lead * 60_000);
 
-  const order = await deps.orders.createOrder({
-    userId: user?.id ?? null,
-    fulfilment: input.fulfilment,
-    scheduledFor: scheduledFor?.toISOString() ?? null,
-    estimatedReadyAt: estimatedReadyAt.toISOString(),
-    customerName: input.customer.name,
-    customerEmail: input.customer.email,
-    customerPhone: input.customer.phone,
-    address,
-    deliveryZoneId: zone?.id ?? null,
-    notes: input.notes,
-    subtotalPence: priced.subtotalPence,
-    discountPence: priced.discountPence,
-    deliveryFeePence: priced.deliveryFeePence,
-    tipPence: priced.tipPence,
-    vatPence: priced.vatPence,
-    totalPence: priced.totalPence,
-    allergenAcknowledged: input.allergenAcknowledged,
-    idempotencyKey,
-    items: priced.lines.map((line) => ({
-      itemId: line.itemId,
-      name: line.name,
-      variantName: line.variantName,
-      quantity: line.quantity,
-      unitPricePence: line.unitPricePence,
-      optionsPence: line.optionsPence,
-      lineTotalPence: line.lineTotalPence,
-      vatRateBp: line.vatRateBp,
-      notes: line.notes,
-      allergens: line.allergens,
-      allergensConfirmed: line.allergensConfirmed,
-      options: line.options.map((o) => ({
-        optionId: o.optionId,
-        groupName: o.groupName,
-        name: o.name,
-        pricePence: o.pricePence,
+  const createOrder = deps.orders.createOrder.bind(deps.orders);
+  let order;
+  try {
+    order = await createOrder({
+      userId: user?.id ?? null,
+      fulfilment: input.fulfilment,
+      scheduledFor: scheduledFor?.toISOString() ?? null,
+      estimatedReadyAt: estimatedReadyAt.toISOString(),
+      customerName: input.customer.name,
+      customerEmail: input.customer.email,
+      customerPhone: input.customer.phone,
+      address,
+      deliveryZoneId: zone?.id ?? null,
+      notes: input.notes,
+      subtotalPence: priced.subtotalPence,
+      discountPence: priced.discountPence,
+      deliveryFeePence: priced.deliveryFeePence,
+      tipPence: priced.tipPence,
+      vatPence: priced.vatPence,
+      totalPence: priced.totalPence,
+      allergenAcknowledged: input.allergenAcknowledged,
+      idempotencyKey,
+      promotions: priced.appliedPromotions.map((a) => ({
+        promotionId: a.promotionId,
+        code: a.code,
+        discountPence: a.discountPence,
+        deliveryWaivedPence: a.freeDelivery && zone ? zone.feePence : 0,
       })),
-    })),
-  });
+      items: priced.lines.map((line) => ({
+        itemId: line.itemId,
+        name: line.name,
+        variantName: line.variantName,
+        quantity: line.quantity,
+        unitPricePence: line.unitPricePence,
+        optionsPence: line.optionsPence,
+        lineTotalPence: line.lineTotalPence,
+        discountPence: line.discountPence,
+        vatRateBp: line.vatRateBp,
+        notes: line.notes,
+        allergens: line.allergens,
+        allergensConfirmed: line.allergensConfirmed,
+        options: line.options.map((o) => ({
+          optionId: o.optionId,
+          groupName: o.groupName,
+          name: o.name,
+          pricePence: o.pricePence,
+        })),
+      })),
+    });
+  } catch (error) {
+    if (error instanceof PromotionUnavailableError) {
+      throw new CheckoutError(
+        409,
+        'promotion_unavailable',
+        'An offer in your basket has just run out. Please check the new total.',
+      );
+    }
+    throw error;
+  }
 
   // A repeat of the same request (double click, retry) returns the first order.
   // Charge what THAT order says, not whatever this request happened to carry.

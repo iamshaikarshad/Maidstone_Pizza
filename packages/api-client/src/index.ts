@@ -1,5 +1,8 @@
 import type {
   AdminMenu,
+  AdminPromotion,
+  Promotion,
+  SavePromotionInput,
   CategoryPatchInput,
   CheckoutResult,
   DeliveryCheckResult,
@@ -65,6 +68,7 @@ export interface CheckoutRequest {
   allergenAcknowledged: true;
   expectedTotalPence: number;
   paymentMethod: 'card';
+  promoCode?: string;
 }
 
 /** Minimal typed client for apps/api. Endpoints are added phase by phase. */
@@ -108,6 +112,16 @@ export function createApiClient(options: ApiClientOptions) {
     me: () => request<MeResponse>('/v1/me'),
     menu: () => request<Menu>('/v1/menu'),
 
+    /** The server's price for a basket, including offers and an entered promo code. */
+    priceBasket: (input: {
+      lines: CheckoutRequest['lines'];
+      fulfilment: 'delivery' | 'collection';
+      postcode?: string;
+      tipPence: number;
+      promoCode?: string;
+    }) => request<PricedBasketResponse>('/v1/basket/price', send('POST', input)),
+    /** Offers that apply automatically, with whether each is on right now. */
+    promotions: () => request<Array<Promotion & { liveNow: boolean }>>('/v1/promotions'),
     shop: () => request<ShopInfo>('/v1/shop', { cache: 'no-store' }),
     checkDelivery: (postcode: string) =>
       request<DeliveryCheckResult>('/v1/delivery/check', send('POST', { postcode })),
@@ -153,6 +167,15 @@ export function createApiClient(options: ApiClientOptions) {
     },
 
     admin: {
+      promotions: () => request<AdminPromotion[]>('/v1/admin/promotions', { cache: 'no-store' }),
+      createPromotion: (input: SavePromotionInput) =>
+        request<{ id: string }>('/v1/admin/promotions', send('POST', input)),
+      updatePromotion: (id: string, input: SavePromotionInput) =>
+        request<{ id: string }>(`/v1/admin/promotions/${id}`, send('PUT', input)),
+      setPromotionStatus: (id: string, status: AdminPromotion['status']) =>
+        request<{ ok: true }>(`/v1/admin/promotions/${id}/status`, send('PATCH', { status })),
+      deletePromotion: (id: string) =>
+        request<{ ok: true }>(`/v1/admin/promotions/${id}`, { method: 'DELETE' }),
       menu: () => request<AdminMenu>('/v1/admin/menu', { cache: 'no-store' }),
       createItem: (input: SaveMenuItemInput) =>
         request<{ id: string }>('/v1/admin/menu/items', send('POST', input)),

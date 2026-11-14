@@ -14,6 +14,7 @@ import {
   itemId,
   type FakeOrders,
 } from './order-fixtures';
+import { fakePromotionAdmin } from './promotion-fixtures';
 import { createSimulatorProvider } from './payments';
 
 function setup(options: Parameters<typeof fakeOrderDeps>[0] = {}) {
@@ -29,6 +30,7 @@ function setup(options: Parameters<typeof fakeOrderDeps>[0] = {}) {
     pingDatabase: async () => true,
     menu: fakeMenuStore(),
     order: fake.deps,
+    promotions: fakePromotionAdmin(),
     cronSecret: null,
   };
   return { app: createApp(() => deps), fake };
@@ -386,6 +388,7 @@ describe('order status email', () => {
         items: [],
         subtotalPence: 999,
         discountPence: 0,
+        promotions: [],
         deliveryFeePence: 0,
         tipPence: 0,
         vatPence: 167,

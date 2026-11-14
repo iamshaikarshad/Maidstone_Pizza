@@ -6,6 +6,7 @@ import { MAX_LINE_QUANTITY, formatPence, priceBasket } from '@mp/pricing';
 import { buttonClasses } from '@mp/ui';
 import type { Menu } from '@mp/validation';
 import { useBasket } from '@/lib/basket';
+import { useServerPrice } from '@/lib/use-server-price';
 import { lowestPrice } from '@/lib/menu';
 
 const stepButton =
@@ -34,6 +35,29 @@ export function BasketView({ menu }: { menu: Menu }) {
 
   // Preview only: priced as collection so no postcode is needed yet. The
   // delivery fee is added at checkout, and the server prices everything again.
+  // Offers that apply automatically, as the server sees them (collection, no code).
+  const offerRequest = useMemo(
+    () =>
+      basket.lines.length === 0
+        ? null
+        : {
+            lines: basket.lines.map(({ itemId, variantId, quantity, selections, notes }) => ({
+              itemId,
+              variantId,
+              quantity,
+              selections,
+              notes,
+            })),
+            fulfilment: 'collection' as const,
+            tipPence: 0,
+          },
+    [basket.lines],
+  );
+  const offers = useServerPrice(offerRequest);
+  const applied = offers.upToDate
+    ? (offers.basket?.appliedPromotions ?? []).filter((a) => a.discountPence > 0)
+    : [];
+
   const priced = useMemo(
     () => priceBasket(basket.lines, menu, { fulfilment: 'collection', tipPence: 0 }),
     [basket.lines, menu],
@@ -187,14 +211,40 @@ export function BasketView({ menu }: { menu: Menu }) {
 
       <aside className="h-fit rounded-xl bg-white p-5 shadow-card ring-1 ring-ink-900/5">
         <h2 className="text-xl">Summary</h2>
-        <dl className="mt-3 flex items-center justify-between text-lg">
-          <dt>Subtotal</dt>
-          <dd className="font-display text-2xl font-black tabular-nums" aria-live="polite">
-            {formatPence(priced.subtotalPence)}
-          </dd>
+        <dl className="mt-3 space-y-1" aria-live="polite">
+          <div className="flex items-center justify-between text-lg">
+            <dt>Subtotal</dt>
+            <dd
+              className={
+                applied.length > 0
+                  ? 'tabular-nums text-ink-700 line-through'
+                  : 'font-display text-2xl font-black tabular-nums'
+              }
+            >
+              {formatPence(priced.subtotalPence)}
+            </dd>
+          </div>
+          {applied.map((offer) => (
+            <div
+              key={offer.promotionId}
+              className="flex justify-between text-sm font-semibold text-green-700"
+            >
+              <dt>{offer.name}</dt>
+              <dd className="tabular-nums">−{formatPence(offer.discountPence)}</dd>
+            </div>
+          ))}
+          {applied.length > 0 && offers.basket && (
+            <div className="flex items-center justify-between text-lg">
+              <dt>With offers</dt>
+              <dd className="font-display text-2xl font-black tabular-nums">
+                {formatPence(offers.basket.subtotalPence - offers.basket.discountPence)}
+              </dd>
+            </div>
+          )}
         </dl>
         <p className="mt-1 text-sm text-ink-700">
-          Prices include VAT. Delivery, if you choose it, is added at checkout.
+          Prices include VAT. Delivery, if you choose it, is added at checkout, where you can also
+          enter a promo code.
         </p>
         {hasLineProblems ? (
           <p role="alert" className="mt-4 text-sm font-semibold text-red-700">

@@ -49,7 +49,14 @@ export function renderOrderConfirmation(
     : null;
 
   const totals: Array<[string, string]> = [['Subtotal', formatPence(order.subtotalPence)]];
-  if (order.discountPence > 0) totals.push(['Discount', `-${formatPence(order.discountPence)}`]);
+  for (const offer of order.promotions) {
+    if (offer.discountPence > 0) totals.push([offer.name, `-${formatPence(offer.discountPence)}`]);
+  }
+  // A discount not tied to a named offer.
+  const named = order.promotions.reduce((sum, o) => sum + o.discountPence, 0);
+  if (order.discountPence > named) {
+    totals.push(['Discount', `-${formatPence(order.discountPence - named)}`]);
+  }
   if (delivery) totals.push(['Delivery', formatPence(order.deliveryFeePence)]);
   if (order.tipPence > 0) totals.push(['Tip', formatPence(order.tipPence)]);
 
@@ -98,7 +105,7 @@ export function renderOrderConfirmation(
   const totalRows = totals
     .map(
       ([label, value]) =>
-        `<tr><td style="${cell};color:#555">${label}</td><td align="right" style="${cell}">${value}</td></tr>`,
+        `<tr><td style="${cell};color:#555">${escapeHtml(label)}</td><td align="right" style="${cell}">${value}</td></tr>`,
     )
     .join('');
 

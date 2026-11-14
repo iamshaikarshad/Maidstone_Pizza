@@ -217,10 +217,20 @@ export function OrderTracker({
               <dt>Subtotal</dt>
               <dd className="tabular-nums">{formatPence(order.subtotalPence)}</dd>
             </div>
+            {order.promotions
+              .filter((offer) => offer.discountPence > 0)
+              .map((offer, index) => (
+                <div key={index} className="flex justify-between font-semibold text-green-700">
+                  <dt>{offer.name}</dt>
+                  <dd className="tabular-nums">−{formatPence(offer.discountPence)}</dd>
+                </div>
+              ))}
             {delivery && (
               <div className="flex justify-between">
                 <dt>Delivery</dt>
-                <dd className="tabular-nums">{formatPence(order.deliveryFeePence)}</dd>
+                <dd className="tabular-nums">
+                  {order.deliveryFeePence === 0 ? 'Free' : formatPence(order.deliveryFeePence)}
+                </dd>
               </div>
             )}
             {order.tipPence > 0 && (

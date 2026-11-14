@@ -45,6 +45,8 @@ export const priceBasketSchema = z.object({
   fulfilment: fulfilmentSchema,
   postcode: postcodeInput.optional(),
   tipPence: z.number().int().min(0).max(10_000).default(0),
+  /** A promo code the customer typed. */
+  promoCode: z.string().trim().max(20).optional(),
 });
 export type PriceBasketInput = z.infer<typeof priceBasketSchema>;
 
@@ -197,6 +199,7 @@ export const checkoutSchema = z
     /** The total the customer was shown. Checkout stops if the real total differs. */
     expectedTotalPence: z.number().int().min(1),
     paymentMethod: z.literal('card'),
+    promoCode: z.string().trim().max(20).optional(),
   })
   .refine((v) => v.fulfilment !== 'delivery' || v.address !== undefined, {
     path: ['address'],
@@ -247,6 +250,8 @@ export const orderViewSchema = z.object({
   ),
   subtotalPence: z.number().int(),
   discountPence: z.number().int(),
+  /** Offers used on this order. */
+  promotions: z.array(z.object({ name: z.string(), discountPence: z.number().int() })),
   deliveryFeePence: z.number().int(),
   tipPence: z.number().int(),
   vatPence: z.number().int(),

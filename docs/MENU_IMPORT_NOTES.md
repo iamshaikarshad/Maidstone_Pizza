@@ -72,7 +72,7 @@ These 18 items carry other companies' brand names. That is normal for a shop tha
 
 ### 5. Deals: recorded, not loaded
 
-Special Offers and the "3 Dipping Pots" deal are recorded in `menu.seed.json` under `deals` for reference only. They become promotions in Phase 5. The source hides most deal prices until a store is chosen, so they need the owner's figures:
+Special Offers and the "3 Dipping Pots" deal are recorded in `menu.seed.json` under `deals` for reference only. Offers are now set up in the admin portal (Offers > Create an offer), but none have been created, because the source hides most deal prices until a store is chosen. Each needs the owner's figures:
 
 | Deal            | Description                                                  | Price seen |
 | --------------- | ------------------------------------------------------------ | ---------- |

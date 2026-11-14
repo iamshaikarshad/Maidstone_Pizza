@@ -131,7 +131,10 @@ export function registerOrderRoutes(app: OpenAPIHono<AppEnv>) {
   });
 
   app.openapi(priceRoute, async (c) => {
-    return c.json(await priceForCustomer(c.get('deps').order, c.req.valid('json')), 200);
+    return c.json(
+      await priceForCustomer(c.get('deps').order, c.req.valid('json'), c.get('user')),
+      200,
+    );
   });
 
   app.openapi(checkoutRoute, async (c) => {

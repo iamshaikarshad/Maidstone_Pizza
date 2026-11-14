@@ -5,6 +5,7 @@ import { requireRole } from './auth';
 import type { Deps } from './deps';
 import { fakeMenuStore } from './menu-fixtures';
 import { fakeOrderDeps } from './order-fixtures';
+import { fakePromotionAdmin } from './promotion-fixtures';
 
 function makeApp(overrides: Partial<Deps> = {}) {
   const deps: Deps = {
@@ -17,6 +18,7 @@ function makeApp(overrides: Partial<Deps> = {}) {
     pingDatabase: async () => true,
     menu: fakeMenuStore(),
     order: fakeOrderDeps().deps,
+    promotions: fakePromotionAdmin(),
     cronSecret: null,
     ...overrides,
   };

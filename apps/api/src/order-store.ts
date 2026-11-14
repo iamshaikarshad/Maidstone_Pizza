@@ -1,6 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { DayHours, ZoneRule } from '@mp/pricing';
-import type { KitchenOrder, OrderSummary, OrderView } from '@mp/validation';
+import {
+  promotionRulesSchema,
+  type KitchenOrder,
+  type OrderSummary,
+  type OrderView,
+  type Promotion,
+} from '@mp/validation';
 import type { PaymentEvent } from './payments';
 
 // Everything the order flow needs from the database. Faked in tests.
@@ -47,6 +53,13 @@ export interface NewOrder {
   totalPence: number;
   allergenAcknowledged: boolean;
   idempotencyKey: string;
+  /** Offers used, with what each took off. Usage limits are re-checked when stored. */
+  promotions: Array<{
+    promotionId: string;
+    code: string | null;
+    discountPence: number;
+    deliveryWaivedPence: number;
+  }>;
   items: Array<{
     itemId: string;
     name: string;
@@ -55,6 +68,8 @@ export interface NewOrder {
     unitPricePence: number;
     optionsPence: number;
     lineTotalPence: number;
+    /** Taken off this line by offers. */
+    discountPence: number;
     vatRateBp: number;
     notes: string;
     allergens: Array<{ code: string; mayContain: boolean }>;
@@ -82,6 +97,65 @@ export interface Job {
   kind: string;
   payload: Record<string, unknown>;
 }
+
+export interface PromoCodeRecord {
+  code: string;
+  promotionId: string;
+  maxRedemptions: number | null;
+}
+
+/** An offer ran out between pricing and saving the order. */
+export class PromotionUnavailableError extends Error {
+  constructor() {
+    super('An offer in your basket is no longer available.');
+  }
+}
+
+/** Turns stored promotion rows into engine promotions, skipping any that no longer validate. */
+export function toPromotions(rows: PromotionRow[], log: (line: string) => void = console.warn) {
+  const out: Promotion[] = [];
+  for (const row of rows) {
+    const rules = promotionRulesSchema.safeParse(row.rules);
+    if (!rules.success) {
+      log(
+        JSON.stringify({ level: 'warn', message: 'promotion skipped: invalid rules', id: row.id }),
+      );
+      continue;
+    }
+    out.push({
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      priority: row.priority,
+      stackingGroup: row.stacking_group,
+      exclusive: row.exclusive,
+      autoApply: row.auto_apply,
+      rules: rules.data,
+      banner: { show: row.banner_show, headline: row.banner_headline, body: row.banner_body },
+    });
+  }
+  return out;
+}
+
+export interface PromotionRow {
+  id: string;
+  name: string;
+  description: string;
+  status: 'draft' | 'active' | 'paused';
+  priority: number;
+  stacking_group: string;
+  exclusive: boolean;
+  auto_apply: boolean;
+  rules: unknown;
+  banner_show: boolean;
+  banner_headline: string;
+  banner_body: string;
+  updated_at: string;
+}
+
+export const PROMOTION_COLUMNS =
+  'id, name, description, status, priority, stacking_group, exclusive, auto_apply, rules, ' +
+  'banner_show, banner_headline, banner_body, updated_at';
 
 /** Who is making a change, for the order history. */
 export interface Actor {
@@ -137,6 +211,18 @@ export interface OrderStore {
   /** Cancels unpaid orders past the time limit; returns payments to cancel with the provider. */
   expirePending(): Promise<Array<{ orderId: string; providerRef: string | null }>>;
   claimJobs(limit: number, kinds: string[]): Promise<Job[]>;
+
+  // ---- promotions ----
+  /** Promotions switched on by staff. Rules that no longer validate are skipped. */
+  getActivePromotions(): Promise<Promotion[]>;
+  findPromoCode(code: string): Promise<PromoCodeRecord | null>;
+  /** Uses so far that count against limits: in total and by this customer. */
+  promotionUsage(
+    promotionIds: string[],
+    customer: { userId: string | null; email: string | null },
+  ): Promise<Map<string, { total: number; mine: number }>>;
+  promoCodeUsage(code: string): Promise<number>;
+  hasPreviousOrder(customer: { userId: string | null; email: string | null }): Promise<boolean>;
   enqueueJob(kind: string, payload: Record<string, unknown>): Promise<void>;
 
   // ---- kitchen ----
@@ -176,7 +262,8 @@ const ORDER_COLUMNS =
   'tip_pence, vat_pence, total_pence, ' +
   'order_items(name, variant_name, quantity, line_total_pence, notes, sort_order, ' +
   'order_item_options(name, price_pence, sort_order)), ' +
-  'order_status_events(id, to_status, created_at)';
+  'order_status_events(id, to_status, created_at), ' +
+  'promotion_redemptions(promotion_name, discount_pence, id)';
 
 interface OrderRow {
   id: string;
@@ -208,6 +295,7 @@ interface OrderRow {
     order_item_options: Array<{ name: string; price_pence: number; sort_order: number }>;
   }>;
   order_status_events: Array<{ id: number; to_status: OrderView['status']; created_at: string }>;
+  promotion_redemptions?: Array<{ promotion_name: string; discount_pence: number; id: number }>;
 }
 
 export function toOrderRecord(row: OrderRow): OrderRecord {
@@ -251,6 +339,9 @@ export function toOrderRecord(row: OrderRow): OrderRecord {
       tipPence: row.tip_pence,
       vatPence: row.vat_pence,
       totalPence: row.total_pence,
+      promotions: [...(row.promotion_redemptions ?? [])]
+        .sort((a, b) => a.id - b.id)
+        .map((r) => ({ name: r.promotion_name, discountPence: r.discount_pence })),
       timeline: [...row.order_status_events]
         .sort((a, b) => a.id - b.id)
         .map((e) => ({ status: e.to_status, at: e.created_at })),
@@ -406,51 +497,59 @@ export function createOrderStore(admin: SupabaseClient): OrderStore {
     },
 
     async createOrder(order) {
-      const result = check(
-        await admin.rpc('create_order', {
-          p: {
-            user_id: order.userId,
-            channel: 'web',
-            fulfilment: order.fulfilment,
-            scheduled_for: order.scheduledFor,
-            estimated_ready_at: order.estimatedReadyAt,
-            customer_name: order.customerName,
-            customer_email: order.customerEmail,
-            customer_phone: order.customerPhone,
-            address: order.address,
-            delivery_zone_id: order.deliveryZoneId,
-            notes: order.notes,
-            subtotal_pence: order.subtotalPence,
-            discount_pence: order.discountPence,
-            delivery_fee_pence: order.deliveryFeePence,
-            tip_pence: order.tipPence,
-            vat_pence: order.vatPence,
-            total_pence: order.totalPence,
-            payment_method: 'card',
-            allergen_acknowledged: order.allergenAcknowledged,
-            idempotency_key: order.idempotencyKey,
-            items: order.items.map((item) => ({
-              item_id: item.itemId,
-              name: item.name,
-              variant_name: item.variantName,
-              quantity: item.quantity,
-              unit_price_pence: item.unitPricePence,
-              options_pence: item.optionsPence,
-              line_total_pence: item.lineTotalPence,
-              vat_rate_bp: item.vatRateBp,
-              notes: item.notes,
-              allergens: item.allergens,
-              allergens_confirmed: item.allergensConfirmed,
-              options: item.options.map((o) => ({
-                option_id: o.optionId,
-                group_name: o.groupName,
-                name: o.name,
-                price_pence: o.pricePence,
-              })),
+      const response = await admin.rpc('create_order', {
+        p: {
+          user_id: order.userId,
+          channel: 'web',
+          fulfilment: order.fulfilment,
+          scheduled_for: order.scheduledFor,
+          estimated_ready_at: order.estimatedReadyAt,
+          customer_name: order.customerName,
+          customer_email: order.customerEmail,
+          customer_phone: order.customerPhone,
+          address: order.address,
+          delivery_zone_id: order.deliveryZoneId,
+          notes: order.notes,
+          subtotal_pence: order.subtotalPence,
+          discount_pence: order.discountPence,
+          delivery_fee_pence: order.deliveryFeePence,
+          tip_pence: order.tipPence,
+          vat_pence: order.vatPence,
+          total_pence: order.totalPence,
+          payment_method: 'card',
+          allergen_acknowledged: order.allergenAcknowledged,
+          idempotency_key: order.idempotencyKey,
+          promotions: order.promotions.map((p) => ({
+            promotion_id: p.promotionId,
+            code: p.code,
+            discount_pence: p.discountPence,
+            delivery_waived_pence: p.deliveryWaivedPence,
+          })),
+          items: order.items.map((item) => ({
+            item_id: item.itemId,
+            name: item.name,
+            variant_name: item.variantName,
+            quantity: item.quantity,
+            unit_price_pence: item.unitPricePence,
+            options_pence: item.optionsPence,
+            line_total_pence: item.lineTotalPence,
+            discount_pence: item.discountPence,
+            vat_rate_bp: item.vatRateBp,
+            notes: item.notes,
+            allergens: item.allergens,
+            allergens_confirmed: item.allergensConfirmed,
+            options: item.options.map((o) => ({
+              option_id: o.optionId,
+              group_name: o.groupName,
+              name: o.name,
+              price_pence: o.pricePence,
             })),
-          },
-        }),
-      ) as { id: string; order_number: number; created: boolean };
+          })),
+        },
+      });
+      // MP001: an offer reached a usage limit between pricing and saving.
+      if (response.error?.code === 'MP001') throw new PromotionUnavailableError();
+      const result = check(response) as { id: string; order_number: number; created: boolean };
       return { id: result.id, orderNumber: result.order_number, created: result.created };
     },
 
@@ -567,6 +666,61 @@ export function createOrderStore(admin: SupabaseClient): OrderStore {
         payload: Record<string, unknown>;
       }>;
       return (rows ?? []).map((r) => ({ id: r.id, kind: r.kind, payload: r.payload }));
+    },
+
+    async getActivePromotions() {
+      const rows = check(
+        await admin.from('promotions').select(PROMOTION_COLUMNS).eq('status', 'active'),
+      );
+      return toPromotions((rows ?? []) as unknown as PromotionRow[]);
+    },
+
+    async findPromoCode(code) {
+      const row = check(
+        await admin
+          .from('promo_codes')
+          .select('code, promotion_id, max_redemptions')
+          .eq('code', code.trim().toUpperCase())
+          .maybeSingle(),
+      );
+      return row
+        ? {
+            code: row.code as string,
+            promotionId: row.promotion_id as string,
+            maxRedemptions: row.max_redemptions as number | null,
+          }
+        : null;
+    },
+
+    async promotionUsage(promotionIds, customer) {
+      const usage = new Map<string, { total: number; mine: number }>();
+      if (promotionIds.length === 0) return usage;
+      const rows = check(
+        await admin.rpc('promotion_usage', {
+          p_promotion_ids: promotionIds,
+          p_user_id: customer.userId,
+          p_email: customer.email,
+        }),
+      ) as Array<{ promotion_id: string; total: number; mine: number }>;
+      for (const row of rows ?? []) {
+        usage.set(row.promotion_id, { total: Number(row.total), mine: Number(row.mine) });
+      }
+      return usage;
+    },
+
+    async promoCodeUsage(code) {
+      return Number(check(await admin.rpc('promo_code_usage', { p_code: code })));
+    },
+
+    async hasPreviousOrder(customer) {
+      return Boolean(
+        check(
+          await admin.rpc('has_previous_order', {
+            p_user_id: customer.userId,
+            p_email: customer.email,
+          }),
+        ),
+      );
     },
 
     async enqueueJob(kind, payload) {

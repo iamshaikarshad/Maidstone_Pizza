@@ -23,6 +23,9 @@ export function SiteHeader() {
           <Link href="/menu" className={buttonClasses('ghost')}>
             Menu
           </Link>
+          <Link href="/offers" className={buttonClasses('ghost') + ' max-sm:hidden'}>
+            Offers
+          </Link>
           <Link href="/account" className={buttonClasses('ghost') + ' max-sm:hidden'}>
             Account
           </Link>

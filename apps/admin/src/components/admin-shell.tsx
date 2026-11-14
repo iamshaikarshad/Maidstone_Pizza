@@ -7,6 +7,7 @@ const NAV = [
   { href: '/', label: 'Dashboard' },
   { href: '/menu', label: 'Menu' },
   { href: '/menu/options', label: 'Bases & toppings' },
+  { href: '/promotions', label: 'Offers' },
 ];
 
 export function AdminShell({ user, children }: { user: VerifiedUser; children: ReactNode }) {

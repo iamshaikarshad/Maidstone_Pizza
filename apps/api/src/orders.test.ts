@@ -25,6 +25,7 @@ import {
   orderableMenu,
   type FakeOrders,
 } from './order-fixtures';
+import { fakePromotionAdmin } from './promotion-fixtures';
 import { createSimulatorProvider, type SimulatorProvider } from './payments';
 
 function setup(
@@ -43,6 +44,7 @@ function setup(
     pingDatabase: async () => true,
     menu: fakeMenuStore(),
     order: fake.deps,
+    promotions: fakePromotionAdmin(),
     cronSecret,
   };
   return { app: createApp(() => deps), fake };
@@ -780,6 +782,7 @@ describe('order confirmation email', () => {
     ],
     subtotalPence: 2798,
     discountPence: 0,
+    promotions: [],
     deliveryFeePence: 250,
     tipPence: 100,
     vatPence: 508,

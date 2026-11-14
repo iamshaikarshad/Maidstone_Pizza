@@ -87,6 +87,8 @@ function matches(scope: PromotionScope, unit: Unit): boolean {
 export function allocate(total: Pence, weights: number[]): Pence[] {
   const sum = weights.reduce((a, b) => a + b, 0);
   if (sum <= 0 || total <= 0) return weights.map(() => 0);
+  // Never hand out more than the weights add up to: nothing goes below zero.
+  total = Math.min(total, sum);
   const exact = weights.map((w) => (total * w) / sum);
   const shares = exact.map(Math.floor);
   let left = total - shares.reduce((a, b) => a + b, 0);

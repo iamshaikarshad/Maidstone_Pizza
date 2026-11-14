@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { canTransition } from '@mp/types';
-import type { KitchenOrder, Menu, OrderView } from '@mp/validation';
+import type { KitchenOrder, Menu, OrderView, Promotion } from '@mp/validation';
 import type { OrderDeps } from './checkout';
 import type { EmailMessage } from './email';
 import { assemblePublicMenu } from './menu-assemble';
@@ -14,7 +14,11 @@ import type {
   PaymentRecord,
   ShopConfig,
 } from './order-store';
-import { ACTIVE_KITCHEN_STATUSES, OrderActionError } from './order-store';
+import {
+  ACTIVE_KITCHEN_STATUSES,
+  OrderActionError,
+  PromotionUnavailableError,
+} from './order-store';
 import { createSimulatorProvider, type PaymentEvent, type PaymentProvider } from './payments';
 
 // In-memory stand-ins for the database, payments and email. Not used at runtime.
@@ -110,6 +114,9 @@ export interface FakeOrders {
   setNow(date: Date): void;
   /** Replace the menu the API prices against. */
   setMenu(menu: Menu): void;
+  /** Live promotions and their codes. */
+  promotions: Promotion[];
+  codes: Map<string, { promotionId: string; maxRedemptions: number | null }>;
   /** Make the next email send fail. */
   failNextEmail(): void;
 }
@@ -120,6 +127,8 @@ export function fakeOrderDeps(
   let now = OPEN_NOW;
   let menu = orderableMenu();
   let emailShouldFail = false;
+  const promotions: Promotion[] = [];
+  const codes = new Map<string, { promotionId: string; maxRedemptions: number | null }>();
   const config = shopConfig(options.config);
   const orders = new Map<string, StoredOrder>();
   const byKey = new Map<string, string>();
@@ -171,6 +180,10 @@ export function fakeOrderDeps(
       })),
       subtotalPence: order.input.subtotalPence,
       discountPence: order.input.discountPence,
+      promotions: order.input.promotions.map((p) => ({
+        name: promotions.find((x) => x.id === p.promotionId)?.name ?? 'Offer',
+        discountPence: p.discountPence,
+      })),
       deliveryFeePence: order.input.deliveryFeePence,
       tipPence: order.input.tipPence,
       vatPence: order.input.vatPence,
@@ -179,11 +192,42 @@ export function fakeOrderDeps(
     },
   });
 
+  const liveOrders = () =>
+    [...orders.values()].filter((o) => o.status !== 'CANCELLED' && o.status !== 'REJECTED');
+  const usageOf = (promotionId: string, userId: string | null, email: string | null) => {
+    const uses = liveOrders().filter((o) =>
+      o.input.promotions.some((p) => p.promotionId === promotionId),
+    );
+    return {
+      total: uses.length,
+      mine: uses.filter(
+        (o) =>
+          (userId !== null && o.input.userId === userId) ||
+          (email !== null && o.input.customerEmail.toLowerCase() === email.toLowerCase()),
+      ).length,
+    };
+  };
+
   const store: OrderStore = {
     getShopConfig: async () => config,
 
     async createOrder(input) {
       const existing = byKey.get(input.idempotencyKey);
+      // Mirror the database: limits are re-checked as the order is saved.
+      if (!existing) {
+        for (const used of input.promotions) {
+          const promotion = promotions.find((p) => p.id === used.promotionId);
+          if (!promotion) throw new PromotionUnavailableError();
+          const count = usageOf(used.promotionId, input.userId, input.customerEmail);
+          const { maxRedemptions, maxPerCustomer } = promotion.rules.usage;
+          if (maxRedemptions !== null && count.total >= maxRedemptions) {
+            throw new PromotionUnavailableError();
+          }
+          if (maxPerCustomer !== null && count.mine >= maxPerCustomer) {
+            throw new PromotionUnavailableError();
+          }
+        }
+      }
       if (existing) {
         const order = orders.get(existing)!;
         return { id: order.id, orderNumber: order.orderNumber, created: false };
@@ -294,6 +338,34 @@ export function fakeOrderDeps(
       return jobs.filter((j) => j.status === 'pending' && kinds.includes(j.kind)).slice(0, limit);
     },
 
+    getActivePromotions: async () => promotions,
+
+    async findPromoCode(code) {
+      const record = codes.get(code.trim().toUpperCase());
+      return record ? { code: code.trim().toUpperCase(), ...record } : null;
+    },
+
+    async promotionUsage(ids, customer) {
+      const usage = new Map<string, { total: number; mine: number }>();
+      for (const id of ids) usage.set(id, usageOf(id, customer.userId, customer.email));
+      return usage;
+    },
+
+    async promoCodeUsage(code) {
+      return liveOrders().filter((o) => o.input.promotions.some((p) => p.code === code)).length;
+    },
+
+    async hasPreviousOrder(customer) {
+      return [...orders.values()].some(
+        (o) =>
+          o.paidAt !== null &&
+          !['CANCELLED', 'REJECTED', 'REFUNDED'].includes(o.status) &&
+          ((customer.userId !== null && o.input.userId === customer.userId) ||
+            (customer.email !== null &&
+              o.input.customerEmail.toLowerCase() === customer.email.toLowerCase())),
+      );
+    },
+
     async enqueueJob(kind, payload) {
       jobs.push({ id: nextJob++, kind, payload, status: 'pending' });
     },
@@ -401,6 +473,8 @@ export function fakeOrderDeps(
     setNow: (date) => {
       now = date;
     },
+    promotions,
+    codes,
     setMenu: (next) => {
       menu = next;
     },
