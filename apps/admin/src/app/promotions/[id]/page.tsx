@@ -12,7 +12,20 @@ export default async function EditPromotionPage({ params }: { params: Promise<{ 
   const user = await requireManager();
   const { id } = await params;
   const api = await serverApi();
-  const [promotions, menu] = await Promise.all([api.admin.promotions(), api.admin.menu()]);
+  const [promotions, menu] = await Promise.all([
+    api.admin.promotions().catch(() => null),
+    api.admin.menu().catch(() => null),
+  ]);
+  if (promotions === null || menu === null) {
+    return (
+      <AdminShell user={user}>
+        <h1 className="text-2xl">Edit offer</h1>
+        <p role="alert" className="mt-4 font-semibold text-red-700">
+          This offer could not be loaded. Check that the API is running, then refresh.
+        </p>
+      </AdminShell>
+    );
+  }
   const promotion = promotions.find((p) => p.id === id);
   if (!promotion) notFound();
   return (
