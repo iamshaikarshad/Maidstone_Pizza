@@ -402,7 +402,7 @@ export function fakeOrderDeps(
           id: o.id,
           orderNumber: o.orderNumber,
           status: o.status,
-          channel: 'web',
+          channel: o.input.channel,
           fulfilment: o.input.fulfilment,
           createdAt: o.createdAt.toISOString(),
           paidAt: o.paidAt?.toISOString() ?? null,

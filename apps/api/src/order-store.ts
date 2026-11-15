@@ -36,6 +36,7 @@ export interface ShopConfig {
 
 export interface NewOrder {
   userId: string | null;
+  channel: 'web' | 'app';
   fulfilment: 'delivery' | 'collection';
   scheduledFor: string | null;
   estimatedReadyAt: string;
@@ -536,7 +537,7 @@ export function createOrderStore(admin: SupabaseClient): OrderStore {
       const response = await admin.rpc('create_order', {
         p: {
           user_id: order.userId,
-          channel: 'web',
+          channel: order.channel,
           fulfilment: order.fulfilment,
           scheduled_for: order.scheduledFor,
           estimated_ready_at: order.estimatedReadyAt,

@@ -177,6 +177,14 @@ describe('orders', () => {
     expect(byStatus.orders.map((o) => o.id)).toEqual([unpaid!.orderId]);
   });
 
+  it('records orders placed in the app as app orders', async () => {
+    const ctx = setup();
+    const web = await paidOrder(ctx);
+    const app = await paidOrder(ctx, { channel: 'app' });
+    expect((await detail(ctx, web.orderId)).channel).toBe('web');
+    expect((await detail(ctx, app.orderId)).channel).toBe('app');
+  });
+
   it('shows contact details, payment and what can be done', async () => {
     const ctx = setup();
     const order = await paidOrder(ctx);

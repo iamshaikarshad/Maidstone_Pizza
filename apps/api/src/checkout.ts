@@ -170,6 +170,7 @@ async function promotionFacts(
   config: ShopConfig,
   customer: { userId: string | null; email: string | null },
   code: string | undefined,
+  channel: 'web' | 'app',
 ): Promise<{ promo: PromotionInput; codeProblem: PromoCodeResult | null; code: string | null }> {
   const promotions = await deps.orders.getActivePromotions();
   const known = customer.userId !== null || customer.email !== null;
@@ -210,7 +211,7 @@ async function promotionFacts(
       context: {
         now: deps.now(),
         timezone: config.timezone,
-        channel: 'web',
+        channel,
         unlockedByCode,
         exhausted,
         // First-order and returning offers need a signed-in customer, so the
@@ -255,6 +256,7 @@ export async function priceForCustomer(
     config,
     { userId: user?.id ?? null, email: user?.email ?? null },
     input.promoCode,
+    input.channel,
   );
   const priced = priceBasket(
     input.lines,
@@ -354,6 +356,7 @@ export async function placeOrder(
     config,
     { userId: user?.id ?? null, email: input.customer.email },
     input.promoCode,
+    input.channel,
   );
   if (facts.codeProblem) {
     throw new CheckoutError(409, 'promo_invalid', facts.codeProblem.message);
@@ -387,6 +390,7 @@ export async function placeOrder(
   try {
     order = await createOrder({
       userId: user?.id ?? null,
+      channel: input.channel,
       fulfilment: input.fulfilment,
       scheduledFor: scheduledFor?.toISOString() ?? null,
       estimatedReadyAt: estimatedReadyAt.toISOString(),

@@ -85,6 +85,8 @@ export interface CheckoutRequest {
   expectedTotalPence: number;
   paymentMethod: 'card';
   promoCode?: string;
+  /** Defaults to web. */
+  channel?: 'web' | 'app';
 }
 
 /** Minimal typed client for apps/api. Endpoints are added phase by phase. */
@@ -147,6 +149,7 @@ export function createApiClient(options: ApiClientOptions) {
       postcode?: string;
       tipPence: number;
       promoCode?: string;
+      channel?: 'web' | 'app';
     }) => request<PricedBasketResponse>('/v1/basket/price', send('POST', input)),
     /** Offers that apply automatically, with whether each is on right now. */
     promotions: () => request<Array<Promotion & { liveNow: boolean }>>('/v1/promotions'),

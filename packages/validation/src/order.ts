@@ -47,6 +47,8 @@ export const priceBasketSchema = z.object({
   tipPence: z.number().int().min(0).max(10_000).default(0),
   /** A promo code the customer typed. */
   promoCode: z.string().trim().max(20).optional(),
+  /** Where the order is placed. Declared by the client, so never use it to grant anything valuable. */
+  channel: z.enum(['web', 'app']).default('web'),
 });
 export type PriceBasketInput = z.infer<typeof priceBasketSchema>;
 
@@ -200,6 +202,7 @@ export const checkoutSchema = z
     expectedTotalPence: z.number().int().min(1),
     paymentMethod: z.literal('card'),
     promoCode: z.string().trim().max(20).optional(),
+    channel: z.enum(['web', 'app']).default('web'),
   })
   .refine((v) => v.fulfilment !== 'delivery' || v.address !== undefined, {
     path: ['address'],
