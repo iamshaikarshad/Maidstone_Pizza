@@ -41,6 +41,8 @@ export const serverEnvSchema = z.object({
   ORDER_TOKEN_SECRET: nonEmpty.optional(),
   STRIPE_WEBHOOK_SECRET: nonEmpty.optional(),
   RESEND_API_KEY: nonEmpty.optional(),
+  // Only needed if "enhanced push security" is switched on for the Expo project.
+  EXPO_ACCESS_TOKEN: nonEmpty.optional(),
   SENTRY_DSN: url.optional(),
 });
 export type ServerEnv = z.infer<typeof serverEnvSchema>;

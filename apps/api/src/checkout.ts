@@ -22,7 +22,9 @@ import { renderOrderConfirmation } from './emails/order-confirmation';
 import { renderOrderStatus, type NotifiedStatus } from './emails/order-status';
 import type { EmailSender } from './email';
 import { PromotionUnavailableError, type OrderStore, type ShopConfig } from './order-store';
+import { pushMessage, type PushStatus } from './emails/push-messages';
 import type { PaymentProvider } from './payments';
+import type { PushSender } from './push';
 
 // The order flow: shop status, basket pricing, checkout and follow-up jobs.
 // Functions here take their dependencies as arguments so they can be tested
@@ -33,6 +35,8 @@ export interface OrderDeps {
   /** Null when no payment provider is configured: checkout is then refused. */
   payments: PaymentProvider | null;
   email: EmailSender;
+  /** App notifications. */
+  push: PushSender;
   getMenu(): Promise<Menu>;
   now(): Date;
   /** Public address of the customer website, without a trailing slash. */
@@ -386,7 +390,7 @@ export async function placeOrder(
   const estimatedReadyAt = scheduledFor ?? new Date(now.getTime() + lead * 60_000);
 
   const createOrder = deps.orders.createOrder.bind(deps.orders);
-  let order;
+  let order: Awaited<ReturnType<typeof createOrder>>;
   try {
     order = await createOrder({
       userId: user?.id ?? null,
@@ -449,6 +453,11 @@ export async function placeOrder(
   // A repeat of the same request (double click, retry) returns the first order.
   // Charge what THAT order says, not whatever this request happened to carry.
   let amountPence = priced.totalPence;
+  if (order.created && input.pushToken) {
+    // Best effort: an order must never fail because notifications could not be set up.
+    await deps.orders.setPushToken(order.id, input.pushToken).catch(() => {});
+  }
+
   if (!order.created) {
     const existing = await deps.orders.getOrder(order.id);
     if (!existing || existing.view.status !== 'PENDING_PAYMENT') {
@@ -496,7 +505,25 @@ export async function placeOrder(
 // ---- background work ----------------------------------------------------------
 
 /** Job kinds this service can do on its own. `payment_review` waits for a manager. */
-export const AUTOMATIC_JOB_KINDS = ['order_confirmation_email', 'order_status_email'];
+export const AUTOMATIC_JOB_KINDS = ['order_confirmation_email', 'order_status_email', 'order_push'];
+
+/**
+ * Queues an app notification for an order placed in the app. Does nothing for
+ * orders without a push token, and never fails the action that caused it.
+ */
+export async function queuePush(
+  deps: OrderDeps,
+  orderId: string,
+  status: PushStatus,
+  extra: { refund_pence?: number | null; refund_id?: string | null } = {},
+): Promise<void> {
+  try {
+    if (!(await deps.orders.getPushToken(orderId))) return;
+    await deps.orders.enqueueJob('order_push', { order_id: orderId, status, ...extra });
+  } catch {
+    // Push is a courtesy; the email and the order page carry the same news.
+  }
+}
 
 /** Runs due jobs. Safe to call from several places at once: each job is claimed by one caller. */
 export async function processJobs(
@@ -545,6 +572,25 @@ export async function processJobs(
           ...email,
           idempotencyKey: `order-status-${orderId}-${status}${suffix}`,
         });
+      }
+      if (job.kind === 'order_push') {
+        const orderId = String(job.payload.order_id);
+        const [order, token] = await Promise.all([
+          deps.orders.getOrder(orderId),
+          deps.orders.getPushToken(orderId),
+        ]);
+        if (order && token) {
+          const message = pushMessage(order.view, String(job.payload.status) as PushStatus, {
+            refundPence:
+              typeof job.payload.refund_pence === 'number' ? job.payload.refund_pence : null,
+          });
+          const [ticket] = await deps.push.send([{ to: token, ...message, data: { orderId } }]);
+          if (ticket?.status === 'error') {
+            // The app was removed or notifications turned off: stop trying.
+            if (ticket.error === 'DeviceNotRegistered') await deps.orders.clearPushToken(orderId);
+            else throw new Error(`push refused: ${ticket.error ?? ticket.message}`);
+          }
+        }
       }
       await deps.orders.finishJob(job.id, true, null);
       done++;

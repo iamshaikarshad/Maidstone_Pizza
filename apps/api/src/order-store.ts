@@ -276,6 +276,13 @@ export interface OrderStore {
   finishRefund(refundId: string, ok: boolean, error: string | null): Promise<void>;
   /** True when staff have stopped this account ordering online. */
   isCustomerBlocked(userId: string): Promise<boolean>;
+
+  // ---- app notifications ----
+  setPushToken(orderId: string, token: string): Promise<void>;
+  /** The order a payment belongs to, from the provider's reference. */
+  orderIdForPayment(providerRef: string): Promise<string | null>;
+  getPushToken(orderId: string): Promise<string | null>;
+  clearPushToken(orderId: string): Promise<void>;
 }
 
 interface SettingsRow {
@@ -864,6 +871,36 @@ export function createOrderStore(admin: SupabaseClient): OrderStore {
         await admin.from('customer_flags').select('is_blocked').eq('user_id', userId).maybeSingle(),
       );
       return Boolean(row?.is_blocked);
+    },
+
+    async setPushToken(orderId, token) {
+      check(
+        await admin
+          .from('order_push_tokens')
+          .upsert({ order_id: orderId, token }, { onConflict: 'order_id' }),
+      );
+    },
+
+    async orderIdForPayment(providerRef) {
+      const row = check(
+        await admin
+          .from('payments')
+          .select('order_id')
+          .eq('provider_ref', providerRef)
+          .maybeSingle(),
+      );
+      return (row?.order_id as string | undefined) ?? null;
+    },
+
+    async getPushToken(orderId) {
+      const row = check(
+        await admin.from('order_push_tokens').select('token').eq('order_id', orderId).maybeSingle(),
+      );
+      return (row?.token as string | undefined) ?? null;
+    },
+
+    async clearPushToken(orderId) {
+      check(await admin.from('order_push_tokens').delete().eq('order_id', orderId));
     },
   };
 }

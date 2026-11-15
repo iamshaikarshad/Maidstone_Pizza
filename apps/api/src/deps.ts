@@ -9,6 +9,7 @@ import { createMenuStore, type MenuStore } from './menu-store';
 import { createOrderStore } from './order-store';
 import { createPromotionAdminStore, type PromotionAdminStore } from './promotion-store';
 import { createSimulatorProvider, createStripeProvider, type PaymentProvider } from './payments';
+import { createExpoPushSender } from './push';
 
 export interface AuthUser {
   id: string;
@@ -97,6 +98,7 @@ export function createDeps(env: ServerEnv = loadEnv()): Deps {
         vercelEnv: process.env.VERCEL_ENV,
         nodeEnv: process.env.NODE_ENV,
       }),
+      push: createExpoPushSender({ accessToken: env.EXPO_ACCESS_TOKEN }),
       email: env.RESEND_API_KEY
         ? createResendSender({ apiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM })
         : createLogSender(),

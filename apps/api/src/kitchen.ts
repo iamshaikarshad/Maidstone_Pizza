@@ -1,5 +1,6 @@
 import type { KitchenBoard, KitchenOrder } from '@mp/validation';
-import { processJobs, type OrderDeps } from './checkout';
+import { processJobs, queuePush, type OrderDeps } from './checkout';
+import type { PushStatus } from './emails/push-messages';
 import type { AuthUser } from './deps';
 import { RefundError, type Actor } from './order-store';
 import { refundOrder, type RefundOutcome } from './refunds';
@@ -14,10 +15,16 @@ const START_EARLY_MINUTES = 10;
 
 const actorOf = (user: AuthUser): Actor => ({ id: user.id, role: user.role });
 
-/** Queues a customer email and tries to send it now. Never fails the kitchen's action. */
+/**
+ * Queues a customer email (and an app notification for app orders) and tries
+ * to send them now. Never fails the kitchen's action.
+ */
 export async function notifyCustomer(deps: OrderDeps, payload: Record<string, unknown>) {
   try {
     await deps.orders.enqueueJob('order_status_email', payload);
+    await queuePush(deps, String(payload.order_id), payload.status as PushStatus, {
+      refund_pence: typeof payload.refund_pence === 'number' ? payload.refund_pence : null,
+    });
     await processJobs(deps);
   } catch {
     // The job, if queued, is retried by the scheduled job runner.

@@ -21,6 +21,7 @@ import {
   RefundError,
 } from './order-store';
 import { createSimulatorProvider, type PaymentEvent, type PaymentProvider } from './payments';
+import type { PushMessage, PushSender, PushTicket } from './push';
 
 // In-memory stand-ins for the database, payments and email. Not used at runtime.
 // The fake store mirrors the rules of the SQL functions closely enough to test
@@ -119,6 +120,11 @@ export interface FakeOrders {
   }>;
   /** Accounts staff have blocked. */
   blocked: Set<string>;
+  /** Push tokens by order, and every push message sent. */
+  pushTokens: Map<string, string>;
+  pushes: PushMessage[];
+  /** Answer the next push with this error ticket. */
+  failNextPush(error: string): void;
   jobs: Array<Job & { status: 'pending' | 'done' | 'failed' }>;
   emails: EmailMessage[];
   config: ShopConfig;
@@ -147,6 +153,23 @@ export function fakeOrderDeps(
   const payments = new Map<string, PaymentRecord & { orderId: string; refundedPence: number }>();
   const refunds: FakeOrders['refunds'] = [];
   const blocked = new Set<string>();
+  const pushTokens = new Map<string, string>();
+  const pushes: PushMessage[] = [];
+  let nextPushError: string | null = null;
+  const push: PushSender = {
+    name: 'fake',
+    async send(messages) {
+      return messages.map((m): PushTicket => {
+        if (nextPushError) {
+          const error = nextPushError;
+          nextPushError = null;
+          return { status: 'error', message: error, error };
+        }
+        pushes.push(m);
+        return { status: 'ok', id: `ticket-${pushes.length}` };
+      });
+    },
+  };
   const seenEvents = new Set<string>();
   const jobs: FakeOrders['jobs'] = [];
   const emails: EmailMessage[] = [];
@@ -502,6 +525,15 @@ export function fakeOrderDeps(
     },
 
     isCustomerBlocked: async (userId) => blocked.has(userId),
+
+    async setPushToken(orderId, token) {
+      pushTokens.set(orderId, token);
+    },
+    getPushToken: async (orderId) => pushTokens.get(orderId) ?? null,
+    orderIdForPayment: async (ref) => payments.get(ref)?.orderId ?? null,
+    async clearPushToken(orderId) {
+      pushTokens.delete(orderId);
+    },
   };
 
   const deps: OrderDeps = {
@@ -510,6 +542,7 @@ export function fakeOrderDeps(
       options.payments === undefined
         ? createSimulatorProvider({ secret: 'test-simulator-secret', now: () => now })
         : options.payments,
+    push,
     email: {
       name: 'log',
       async send(message) {
@@ -533,6 +566,11 @@ export function fakeOrderDeps(
     payments,
     refunds,
     blocked,
+    pushTokens,
+    pushes,
+    failNextPush: (error) => {
+      nextPushError = error;
+    },
     jobs,
     emails,
     config,

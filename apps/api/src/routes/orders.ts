@@ -23,6 +23,7 @@ import {
   placeOrder,
   priceForCustomer,
   processJobs,
+  queuePush,
 } from '../checkout';
 import { WebhookSignatureError, type SimulatorProvider } from '../payments';
 
@@ -211,6 +212,8 @@ export function registerOrderRoutes(app: OpenAPIHono<AppEnv>) {
 
     if (outcome === 'paid') {
       // Send the confirmation straight away; if this fails the job stays queued.
+      const paidOrderId = await order.orders.orderIdForPayment(event.providerRef).catch(() => null);
+      if (paidOrderId) await queuePush(order, paidOrderId, 'RECEIVED');
       await processJobs(order).catch(() => {});
     }
     return { status: 200, body: { received: true, outcome } };

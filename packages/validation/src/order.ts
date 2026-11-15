@@ -203,6 +203,11 @@ export const checkoutSchema = z
     paymentMethod: z.literal('card'),
     promoCode: z.string().trim().max(20).optional(),
     channel: z.enum(['web', 'app']).default('web'),
+    /** The app's Expo push token, for updates about this order. */
+    pushToken: z
+      .string()
+      .regex(/^(Exponent|Expo)PushToken\[[^\]\s]{1,200}\]$/)
+      .optional(),
   })
   .refine((v) => v.fulfilment !== 'delivery' || v.address !== undefined, {
     path: ['address'],
