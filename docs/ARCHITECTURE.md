@@ -1,6 +1,6 @@
 # Maidstone Pizza — Architecture
 
-Status: **approved 2026-11-10; Phase 1 built.** Later phases are still plan. Items marked _verify_ must be checked against current official docs at implementation time; no third-party API detail is to be written from memory.
+Status: **approved 2026-11-10; Phases 1 to 6 built.** Later phases are still plan. Items marked _verify_ must be checked against current official docs at implementation time; no third-party API detail is to be written from memory.
 
 ## 1. Fixed platform decisions
 
@@ -83,7 +83,7 @@ All money is integer pence. All tables have RLS enabled. Timestamps are `timesta
 
 - `profiles` (1:1 `auth.users`): name, phone, `stripe_customer_id`, marketing opt-in + timestamp, blocked flag, internal notes.
 - `addresses`: per-user saved delivery addresses.
-- `user_roles` holds staff roles (`kitchen | manager | admin`; no row means `customer`). A custom access token hook copies the role into the `user_role` JWT claim, so RLS and the API read it from the verified token. `customer_flags` (blocked, internal notes) is a separate staff-only table so customers can never read it. `staff_invites` comes in Phase 6.
+- `user_roles` holds staff roles (`kitchen | manager | admin`; no row means `customer`). A custom access token hook copies the role into the `user_role` JWT claim, so RLS and the API read it from the verified token. `customer_flags` (blocked, internal notes) is a separate staff-only table so customers can never read it. Phase 6 decision: no `staff_invites` table. Admins grant roles to existing accounts by email (`set_staff_role`), because invite emails need a sending account the shop does not have yet.
 
 **Menu**
 

@@ -2,7 +2,7 @@
 
 Ordering platform for a pizza takeaway in Maidstone, Kent: customer website, admin portal, kitchen display and API, with iOS and Android apps to follow.
 
-**Status:** Phases 1 to 5 are built: sign-in, the menu and its admin screens, ordering (basket, checkout, payment, tracking), the kitchen display, and offers (promotions, promo codes, the Special Offers page). Admin completion comes next (Phase 6).
+**Status:** Phases 1 to 6 are built: sign-in, the menu, ordering (basket, checkout, payment, tracking), the kitchen display, offers, and the full admin portal (orders and refunds, shop settings, customers, staff, reports, audit log). Delivery platform connections come next (Phase 7).
 
 ## Run it locally
 
@@ -48,6 +48,9 @@ Leave that window open, then visit:
 | Basket                                   | http://localhost:3000/basket     |
 | Special offers                           | http://localhost:3000/offers     |
 | Offers (admin)                           | http://localhost:3001/promotions |
+| Orders (admin)                           | http://localhost:3001/orders     |
+| Shop settings (admin)                    | http://localhost:3001/settings   |
+| Reports (admin)                          | http://localhost:3001/reports    |
 | Design preview (colours, fonts, buttons) | http://localhost:3000/design     |
 | Sign in or create an account             | http://localhost:3000/login      |
 | Admin portal                             | http://localhost:3001            |
@@ -111,6 +114,19 @@ Open http://localhost:3002 and sign in with a kitchen, manager or admin account.
 
 The badge at the top shows **LIVE** when instant updates are connected. If it shows **CHECKING EVERY 5s** the screen is still working, just a few seconds slower. A red **OFFLINE** bar means it cannot reach the server and new orders are not showing; check the internet connection. **History** shows tickets finished in the last three hours.
 
+## Running the shop from the admin portal
+
+Open http://localhost:3001 and sign in with a manager or admin account.
+
+- **Dashboard:** whether the shop is taking orders, a one-tap **Pause online ordering** switch, today's takings, and anything that needs attention.
+- **Orders:** search by order number, name, email, phone or postcode. Open an order to see the customer, items, allergens, payment and full history. From there you can **Refund** all or part of it (once the kitchen has accepted it), **Cancel order** (refunds in full), or mark it ready or completed if the kitchen forgot. The customer is emailed about refunds and cancellations.
+- **To review:** payments the system could not sort out on its own (a refund that failed, money that arrived after an order was cancelled, a dispute) and emails that could not be sent. Nothing is lost: each item stays until someone deals with it.
+- **Shop settings:** pause message, waiting times and busy mode, opening hours, closed days such as Christmas, and delivery areas with their fees and minimum orders.
+- **Customers:** look someone up by name, email or phone and see their orders. Accounts can be stopped from ordering online, with notes only staff can see.
+- **Reports:** takings, refunds, discounts, VAT, best sellers, busiest hours and offer results for any dates, with a CSV download for your accountant. VAT on refunds is an estimate.
+- **Audit log:** who changed the menu, offers, settings, staff access, customer blocks and refunds, and when.
+- **Staff** (admins only): give an account kitchen, manager or admin access, or take it away. The person must create an account on the website first. Changes apply the next time they sign in, or within an hour. The shop always keeps at least one admin.
+
 ## Signing in to admin and kitchen
 
 Admin and kitchen refuse anyone without a staff role. To give yourself one:
@@ -125,6 +141,8 @@ Admin and kitchen refuse anyone without a staff role. To give yourself one:
    ```
 
 4. Sign out and sign in again. Admin and kitchen will now let you in.
+
+After that first admin, give other staff access from the **Staff** page instead of SQL.
 
 ## If something goes wrong
 
