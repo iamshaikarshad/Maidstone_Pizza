@@ -18,6 +18,9 @@ const BUNDLE_ID = process.env.APP_BUNDLE_ID ?? 'uk.co.maidstonepizza.app';
 const EAS_PROJECT_ID = process.env.EAS_PROJECT_ID;
 // TODO(credentials): Apple Pay merchant ID, registered in the Apple Developer account.
 const APPLE_MERCHANT_ID = process.env.APPLE_MERCHANT_ID ?? `merchant.${BUNDLE_ID}`;
+// TODO(credentials): Firebase's google-services.json, needed for push on Android
+// (public identifiers only; the private service account key goes to Expo, not here).
+const GOOGLE_SERVICES_FILE = process.env.GOOGLE_SERVICES_FILE;
 
 const config: ExpoConfig = {
   name: 'Maidstone Pizza',
@@ -39,6 +42,7 @@ const config: ExpoConfig = {
   },
   android: {
     package: BUNDLE_ID,
+    ...(GOOGLE_SERVICES_FILE ? { googleServicesFile: GOOGLE_SERVICES_FILE } : {}),
     adaptiveIcon: {
       foregroundImage: '../../assets/brand/generated/mobile/adaptive-foreground.png',
       backgroundColor: CREAM,

@@ -1,6 +1,6 @@
 # Maidstone Pizza — Architecture
 
-Status: **approved 2026-11-10; Phases 1 to 6 built.** Later phases are still plan. Items marked _verify_ must be checked against current official docs at implementation time; no third-party API detail is to be written from memory.
+Status: **approved 2026-11-10; Phases 1 to 6 and 8 built** (the owner chose the app before Phase 7). Later phases are still plan. Items marked _verify_ must be checked against current official docs at implementation time; no third-party API detail is to be written from memory.
 
 ## 1. Fixed platform decisions
 
@@ -218,7 +218,7 @@ Four Vercel projects (`web`, `admin`, `kitchen`, `api`) from one repo, each with
 5. **Promotions** — engine, admin UI, Special Offers page.
 6. **Admin completion** — orders, customers, settings, reports, audit log, refunds.
 7. **Channel adapters** — canonical model, simulator, three adapters, mapping UI, status sync.
-8. **Mobile** — Expo app end to end, push, store config.
+8. **Mobile** — Expo app end to end, push, store config. Built before Phase 7 at the owner's request (2026-11-15). Push tokens are stored per order (`order_push_tokens`) rather than per account, so guests get updates too; `POST /me/push-tokens` was not needed. Design tokens moved to `packages/tokens` so the app does not depend on the web component library.
 9. **Hardening and launch** — RLS audit, accessibility, load test, SEO, legal pages, backups, `GO_LIVE.md`.
 
 Each phase ends with tests, lint and typecheck green, docs updated, a commit, and a short summary.

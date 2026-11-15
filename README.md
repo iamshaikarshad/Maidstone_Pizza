@@ -2,7 +2,7 @@
 
 Ordering platform for a pizza takeaway in Maidstone, Kent: customer website, admin portal, kitchen display and API, with iOS and Android apps to follow.
 
-**Status:** Phases 1 to 6 are built: sign-in, the menu, ordering (basket, checkout, payment, tracking), the kitchen display, offers, and the full admin portal (orders and refunds, shop settings, customers, staff, reports, audit log). Delivery platform connections come next (Phase 7).
+**Status:** Phases 1 to 6 and 8 are built: the website, the menu, ordering and payment, the kitchen display, offers, the admin portal, and the iOS and Android app. Delivery platform connections (Phase 7) and launch preparation (Phase 9) come next.
 
 ## Run it locally
 
@@ -126,6 +126,10 @@ Open http://localhost:3001 and sign in with a manager or admin account.
 - **Reports:** takings, refunds, discounts, VAT, best sellers, busiest hours and offer results for any dates, with a CSV download for your accountant. VAT on refunds is an estimate.
 - **Audit log:** who changed the menu, offers, settings, staff access, customer blocks and refunds, and when.
 - **Staff** (admins only): give an account kitchen, manager or admin access, or take it away. The person must create an account on the website first. Changes apply the next time they sign in, or within an hour. The shop always keeps at least one admin.
+
+## The iOS and Android app
+
+The app is in `apps/mobile`. It orders through the same API, with the same prices, offers and accounts as the website, and sends notifications as the order moves on. It needs an Expo account, Apple and Google developer accounts and a Firebase project before it can be installed on phones or released. [docs/MOBILE.md](docs/MOBILE.md) lists them all, and explains how to run the app (from a copy of the repo outside OneDrive) and how to release it.
 
 ## Signing in to admin and kitchen
 
