@@ -1,5 +1,5 @@
 import { cache } from 'react';
-import { menuSchema, type Menu, type MenuItem, type MenuOptionGroup } from '@mp/validation';
+import { menuSchema, type Menu } from '@mp/validation';
 import { env } from '@/env';
 
 /**
@@ -17,29 +17,4 @@ export const getMenu = cache(async (): Promise<Menu | null> => {
   }
 });
 
-export function lowestPrice(item: MenuItem): number {
-  return Math.min(...item.variants.map((v) => v.pricePence));
-}
-
-export interface ResolvedGroup {
-  group: MenuOptionGroup;
-  minSelect: number;
-  maxSelect: number | null;
-  freeSelect: number;
-}
-
-/** The option groups that apply to an item, with the item's own limits applied. */
-export function resolveGroups(item: MenuItem, menu: Menu): ResolvedGroup[] {
-  return item.optionGroups.flatMap((ref) => {
-    const group = menu.optionGroups.find((g) => g.id === ref.groupId);
-    if (!group || group.options.length === 0) return [];
-    return [
-      {
-        group,
-        minSelect: group.minSelect,
-        maxSelect: ref.maxSelect ?? group.maxSelect,
-        freeSelect: ref.freeSelect,
-      },
-    ];
-  });
-}
+export { lowestPrice, resolveGroups, type ResolvedGroup } from '@mp/pricing';

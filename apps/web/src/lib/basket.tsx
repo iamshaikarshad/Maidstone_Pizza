@@ -9,7 +9,13 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { MAX_BASKET_LINES, MAX_LINE_QUANTITY, type BasketLineInput } from '@mp/pricing';
+import {
+  addLine,
+  parseStoredLines,
+  setLineQuantity,
+  type BasketLineInput,
+  type StoredLine,
+} from '@mp/pricing';
 
 // The basket lives in this browser only (localStorage) and holds choices, never
 // prices: every price shown is worked out from the current menu, and the server
@@ -17,11 +23,7 @@ import { MAX_BASKET_LINES, MAX_LINE_QUANTITY, type BasketLineInput } from '@mp/p
 
 const STORAGE_KEY = 'mp.basket.v1';
 
-export interface StoredLine extends BasketLineInput {
-  /** Stable id for this line in the list. */
-  key: string;
-  notes: string;
-}
+export type { StoredLine };
 
 interface BasketContextValue {
   lines: StoredLine[];
@@ -36,35 +38,9 @@ interface BasketContextValue {
 
 const BasketContext = createContext<BasketContextValue | null>(null);
 
-function sameChoices(a: BasketLineInput, b: BasketLineInput): boolean {
-  const flat = (line: BasketLineInput) =>
-    JSON.stringify([
-      line.itemId,
-      line.variantId,
-      (line.notes ?? '').trim(),
-      [...line.selections]
-        .filter((s) => s.optionIds.length > 0)
-        .sort((x, y) => x.groupId.localeCompare(y.groupId))
-        .map((s) => [s.groupId, [...s.optionIds].sort()]),
-    ]);
-  return flat(a) === flat(b);
-}
-
 function read(): StoredLine[] {
   try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '[]');
-    if (!Array.isArray(parsed)) return [];
-    // Anything malformed is dropped; the server validates every line anyway.
-    return parsed.filter(
-      (l): l is StoredLine =>
-        typeof l === 'object' &&
-        l !== null &&
-        typeof l.key === 'string' &&
-        typeof l.itemId === 'string' &&
-        typeof l.variantId === 'string' &&
-        Number.isInteger(l.quantity) &&
-        Array.isArray(l.selections),
-    );
+    return parseStoredLines(window.localStorage.getItem(STORAGE_KEY));
   } catch {
     return [];
   }
@@ -103,30 +79,10 @@ export function BasketProvider({ children }: { children: ReactNode }) {
       ready,
       itemCount: lines.reduce((sum, l) => sum + l.quantity, 0),
       add(line) {
-        update((current) => {
-          const existing = current.find((l) => sameChoices(l, line));
-          if (existing) {
-            return current.map((l) =>
-              l === existing
-                ? { ...l, quantity: Math.min(MAX_LINE_QUANTITY, l.quantity + line.quantity) }
-                : l,
-            );
-          }
-          if (current.length >= MAX_BASKET_LINES) return current;
-          return [
-            ...current,
-            { ...line, notes: (line.notes ?? '').trim(), key: crypto.randomUUID() },
-          ];
-        });
+        update((current) => addLine(current, line, crypto.randomUUID()));
       },
       setQuantity(key, quantity) {
-        update((current) =>
-          quantity < 1
-            ? current.filter((l) => l.key !== key)
-            : current.map((l) =>
-                l.key === key ? { ...l, quantity: Math.min(MAX_LINE_QUANTITY, quantity) } : l,
-              ),
-        );
+        update((current) => setLineQuantity(current, key, quantity));
       },
       remove(key) {
         update((current) => current.filter((l) => l.key !== key));

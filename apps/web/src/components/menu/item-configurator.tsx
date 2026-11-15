@@ -6,13 +6,17 @@ import {
   MAX_LINE_QUANTITY,
   checkSelection,
   formatPence,
+  groupSelections,
+  initialSelection,
+  isSingleChoice,
   optionPrice,
   priceItem,
+  toggleChoice,
+  type ResolvedGroup,
 } from '@mp/pricing';
 import { Button, buttonClasses } from '@mp/ui';
 import type { MenuItem } from '@mp/validation';
 import { useBasket } from '@/lib/basket';
-import type { ResolvedGroup } from '@/lib/menu';
 
 const choiceClasses =
   'flex min-h-12 cursor-pointer items-center justify-between gap-3 rounded-lg bg-white px-4 py-2 ring-1 ring-ink-900/15 ' +
@@ -22,17 +26,6 @@ const choiceClasses =
 
 const stepButton =
   'inline-flex size-11 items-center justify-center rounded-full bg-white text-xl font-semibold ring-1 ring-ink-900/15 hover:bg-cream-200 disabled:opacity-40';
-
-const isSingleChoice = (g: ResolvedGroup) => g.minSelect === 1 && g.maxSelect === 1;
-
-function initialSelection(groups: ResolvedGroup[]): Record<string, string[]> {
-  return Object.fromEntries(
-    groups.map((g) => {
-      const first = g.group.options.find((o) => !o.soldOut);
-      return [g.group.id, isSingleChoice(g) && first ? [first.id] : []];
-    }),
-  );
-}
 
 export function ItemConfigurator({ item, groups }: { item: MenuItem; groups: ResolvedGroup[] }) {
   const basket = useBasket();
@@ -45,27 +38,13 @@ export function ItemConfigurator({ item, groups }: { item: MenuItem; groups: Res
   const variant = item.variants.find((v) => v.slug === variantSlug) ?? item.variants[0]!;
 
   const { price, problems } = useMemo(() => {
-    const selections = groups.map((g) => ({
-      groupId: g.group.id,
-      minSelect: g.minSelect,
-      maxSelect: g.maxSelect,
-      freeSelect: g.freeSelect,
-      selected: g.group.options.filter((o) => (selected[g.group.id] ?? []).includes(o.id)),
-    }));
+    const selections = groupSelections(groups, selected);
     return { price: priceItem(variant, selections), problems: checkSelection(selections) };
   }, [groups, selected, variant]);
 
   function toggle(group: ResolvedGroup, optionId: string) {
     setAdded(0);
-    setSelected((current) => {
-      const chosen = current[group.group.id] ?? [];
-      if (isSingleChoice(group)) return { ...current, [group.group.id]: [optionId] };
-      if (chosen.includes(optionId)) {
-        return { ...current, [group.group.id]: chosen.filter((id) => id !== optionId) };
-      }
-      if (group.maxSelect !== null && chosen.length >= group.maxSelect) return current;
-      return { ...current, [group.group.id]: [...chosen, optionId] };
-    });
+    setSelected((current) => toggleChoice(current, group, optionId));
   }
 
   const canAdd = !item.soldOut && problems.length === 0;
