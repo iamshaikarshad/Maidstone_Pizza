@@ -87,6 +87,8 @@ export interface CheckoutRequest {
   promoCode?: string;
   /** Defaults to web. */
   channel?: 'web' | 'app';
+  /** The app's Expo push token, for updates about this order. */
+  pushToken?: string;
 }
 
 /** Minimal typed client for apps/api. Endpoints are added phase by phase. */

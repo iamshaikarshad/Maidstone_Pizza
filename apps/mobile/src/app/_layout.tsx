@@ -1,0 +1,88 @@
+import {
+  DMSans_400Regular,
+  DMSans_600SemiBold,
+  DMSans_700Bold,
+  useFonts,
+} from '@expo-google-fonts/dm-sans';
+import { PlayfairDisplay_900Black } from '@expo-google-fonts/playfair-display';
+import { handleURLCallback } from '@stripe/stripe-react-native';
+import * as Linking from 'expo-linking';
+import * as Notifications from 'expo-notifications';
+import { Stack, router } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { BasketProvider } from '@/lib/basket';
+import { MenuProvider } from '@/lib/menu';
+import { SessionProvider } from '@/lib/session';
+import { colors, font } from '@/lib/theme';
+
+SplashScreen.preventAutoHideAsync();
+
+/** Opens the order a notification is about when it is tapped. */
+function useNotificationTaps() {
+  const last = Notifications.useLastNotificationResponse();
+  useEffect(() => {
+    const orderId = last?.notification.request.content.data?.orderId;
+    if (typeof orderId === 'string') {
+      router.push({ pathname: '/order/[id]', params: { id: orderId } });
+    }
+  }, [last]);
+}
+
+/**
+ * Passes links back from a bank's security check to Stripe, as Stripe's React
+ * Native guide asks, so the payment sheet can finish.
+ */
+function useStripeReturnLinks() {
+  useEffect(() => {
+    const forward = (url: string | null) => {
+      if (url) void handleURLCallback(url).catch(() => false);
+    };
+    void Linking.getInitialURL().then(forward);
+    const subscription = Linking.addEventListener('url', (event) => forward(event.url));
+    return () => subscription.remove();
+  }, []);
+}
+
+export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({
+    DMSans_400Regular,
+    DMSans_600SemiBold,
+    DMSans_700Bold,
+    PlayfairDisplay_900Black,
+  });
+  useNotificationTaps();
+  useStripeReturnLinks();
+
+  useEffect(() => {
+    if (fontsLoaded || fontError) SplashScreen.hide();
+  }, [fontsLoaded, fontError]);
+  if (!fontsLoaded && !fontError) return null;
+
+  return (
+    <SessionProvider>
+      <MenuProvider>
+        <BasketProvider>
+          <StatusBar style="dark" />
+          <Stack
+            screenOptions={{
+              headerStyle: { backgroundColor: colors.cream[100] },
+              headerTintColor: colors.ink[900],
+              headerTitleStyle: { fontFamily: font.bodyBold },
+              headerBackButtonDisplayMode: 'minimal',
+              contentStyle: { backgroundColor: colors.cream[100] },
+            }}
+          >
+            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            <Stack.Screen name="item/[id]" options={{ title: '', presentation: 'modal' }} />
+            <Stack.Screen name="checkout" options={{ title: 'Checkout' }} />
+            <Stack.Screen name="order/[id]" options={{ title: 'Your order' }} />
+            <Stack.Screen name="sign-in" options={{ title: 'Sign in', presentation: 'modal' }} />
+            <Stack.Screen name="stripe-redirect" options={{ headerShown: false }} />
+          </Stack>
+        </BasketProvider>
+      </MenuProvider>
+    </SessionProvider>
+  );
+}

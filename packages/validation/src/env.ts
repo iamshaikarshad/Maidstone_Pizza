@@ -13,6 +13,16 @@ export const publicEnvSchema = z.object({
 });
 export type PublicEnv = z.infer<typeof publicEnvSchema>;
 
+/** Values the mobile app is built with. Shipped inside the app: never a secret. */
+export const mobileEnvSchema = z.object({
+  EXPO_PUBLIC_SUPABASE_URL: url,
+  EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: nonEmpty,
+  EXPO_PUBLIC_API_URL: url,
+  /** The customer website, for links such as allergen information and terms. */
+  EXPO_PUBLIC_SITE_URL: url,
+});
+export type MobileEnv = z.infer<typeof mobileEnvSchema>;
+
 /** Server-only values. Only apps/api may parse this schema. */
 export const serverEnvSchema = z.object({
   SUPABASE_URL: url,
