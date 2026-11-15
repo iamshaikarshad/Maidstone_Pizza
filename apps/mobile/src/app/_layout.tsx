@@ -1,11 +1,10 @@
-import {
-  DMSans_400Regular,
-  DMSans_600SemiBold,
-  DMSans_700Bold,
-  useFonts,
-} from '@expo-google-fonts/dm-sans';
-import { PlayfairDisplay_900Black } from '@expo-google-fonts/playfair-display';
+// One file per weight, so only the four weights used are bundled.
+import { DMSans_400Regular } from '@expo-google-fonts/dm-sans/400Regular';
+import { DMSans_600SemiBold } from '@expo-google-fonts/dm-sans/600SemiBold';
+import { DMSans_700Bold } from '@expo-google-fonts/dm-sans/700Bold';
+import { PlayfairDisplay_900Black } from '@expo-google-fonts/playfair-display/900Black';
 import { handleURLCallback } from '@stripe/stripe-react-native';
+import { useFonts } from 'expo-font';
 import * as Linking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
 import { Stack, router } from 'expo-router';
