@@ -27,6 +27,10 @@ You need:
 
 Then run `pnpm --filter @mp/mobile dev`, and open the development build on the phone.
 
+The API prints the addresses a phone can use when it starts. To check the phone can reach it, open `<EXPO_PUBLIC_API_URL>/docs` in the phone's browser. If sign-in works but the menu does not load, the phone cannot reach the API: sign-in goes straight to Supabase, but everything else goes through the API. In a development build, the menu's error message names the address it tried. API requests give up after 20 seconds.
+
+On the client's NHS laptop the firewall is managed by IT policy. On "Public" networks, which include a phone hotspot, it ignores local allow rules, so phones cannot connect to the laptop at all. `expo start --tunnel` covers Metro only. Point `EXPO_PUBLIC_API_URL` at a deployed API (a Vercel preview) or an https tunnel instead, then restart Metro with `--clear`.
+
 ### The OneDrive folder blocks local app development
 
 The repo sits in a OneDrive folder (a client decision; see `CLAUDE.md`). On Windows, Node lists files that OneDrive has synced as if they were links. The app's bundler (Metro) then skips them, so `expo start` and `expo export` fail with "Unable to resolve module" for files that are plainly there. The website, admin, kitchen and API are not affected.

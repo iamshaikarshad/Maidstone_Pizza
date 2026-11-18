@@ -94,5 +94,6 @@ Lint, typecheck and tests green → docs updated → commit → short summary to
 - The basket lives in the browser (localStorage) and holds choices only, never prices.
 - Never stop servers with a blanket `taskkill node.exe`; run them as background tasks and stop that task.
 - OneDrive and Metro: on Windows, `fs.readdir` reports OneDrive-synced files as symbolic links, so Metro (the app bundler) cannot see them and `expo start`/`expo export` fail with "Unable to resolve module". Run app tooling from a `git worktree` outside OneDrive (for example in the scratchpad), after `pnpm install` there. Next.js, Node and the tests are unaffected.
+- Phones cannot reach this laptop: the firewall is managed by group policy, and on Public networks (including the iPhone hotspot) local allow rules are ignored (`AllowLocalFirewallRules False`, checked 2026-11-18). Do not try to change firewall or network settings; for device testing, point the app at a deployed or tunnelled API (docs/MOBILE.md).
 - PowerShell 5's `Set-Content -Encoding utf8` writes a byte-order mark, which breaks `package.json` for Metro and others. Write files with the Write tool or Node.
 - Postgres regex repetition counts cannot exceed 255 (`{1,256}` is an error).

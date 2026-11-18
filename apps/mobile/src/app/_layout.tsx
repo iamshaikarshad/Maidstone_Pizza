@@ -10,7 +10,7 @@ import * as Notifications from 'expo-notifications';
 import { Stack, router } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { BasketProvider } from '@/lib/basket';
 import { MenuProvider } from '@/lib/menu';
 import { SessionProvider } from '@/lib/session';
@@ -18,15 +18,23 @@ import { colors, font } from '@/lib/theme';
 
 SplashScreen.preventAutoHideAsync();
 
-/** Opens the order a notification is about when it is tapped. */
-function useNotificationTaps() {
+/**
+ * Opens the order a notification is about when it is tapped. Waits until the
+ * navigator is on screen: when a tap launches the app, the response arrives
+ * while fonts are still loading, and navigating then would throw.
+ */
+function useNotificationTaps(ready: boolean) {
   const last = Notifications.useLastNotificationResponse();
+  const handled = useRef<string | null>(null);
   useEffect(() => {
-    const orderId = last?.notification.request.content.data?.orderId;
-    if (typeof orderId === 'string') {
+    if (!ready || !last) return;
+    const orderId = last.notification.request.content.data?.orderId;
+    const responseId = last.notification.request.identifier;
+    if (typeof orderId === 'string' && handled.current !== responseId) {
+      handled.current = responseId;
       router.push({ pathname: '/order/[id]', params: { id: orderId } });
     }
-  }, [last]);
+  }, [last, ready]);
 }
 
 /**
@@ -51,7 +59,7 @@ export default function RootLayout() {
     DMSans_700Bold,
     PlayfairDisplay_900Black,
   });
-  useNotificationTaps();
+  useNotificationTaps(fontsLoaded || !!fontError);
   useStripeReturnLinks();
 
   useEffect(() => {
